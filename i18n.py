@@ -17,7 +17,7 @@ _T = {
         "मिट्टी जांच से पूरी फसल पोषण योजना",
         "মাটি পরীক্ষা থেকে সম্পূর্ণ ফসল পুষ্টি পরিকল্পনা",
     ),
-    "org_line": ("A PRASARI initiative", "प्A PRASARI initiative", "A PRASARI initiative"),
+    "org_line": ("A PRASARI initiative", "A PRASARI initiative", "A PRASARI initiative"),
     "how1": ("Test the soil", "मिट्टी जांचें", "মাটি পরীক্ষা করুন"),
     "how2": ("Fill the details", "जानकारी भरें", "তথ্য দিন"),
     "how3": ("Print the plan", "योजना प्रिंट करें", "পরিকল্পনা ছাপুন"),
