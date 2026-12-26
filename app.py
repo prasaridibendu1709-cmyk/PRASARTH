@@ -549,7 +549,7 @@ if report:
         ckey, sk = e["crop"]["crop"], e["season"]
         if not dpr.has_dpr(ckey, sk):
             continue
-        meta = dpr.load_kb()["crop"][(ckey, sk)]
+        meta = dpr.load_kb()["crop"][dpr.base_key(ckey, sk)]
         with st.container(border=True):
             st.markdown(f"**{e['crop']['names'][lang]} - {ui['season_' + sk].split(' (')[0]}**")
             sow = st.date_input(ui["dpr_sow"], value=dpr.default_sow_date(ckey, sk, report["today"]),
