@@ -95,6 +95,13 @@ def build_dpr_pdf(report: dict, d: dict, crop: dict, lang: str) -> bytes:
     ], size=9, line_height=5.6)
     pdf.ln(1)
     note(pdf, ui["d_draft"], 8)
+    if d["fit"] != "good":
+        pdf.ln(1)
+        pdf.set_font("main", size=9)
+        pdf.set_text_color(160, 60, 20)
+        pdf.multi_cell(0, 4.8, ui["fit_" + d["fit"]] + "  " + "  ".join(kbtext.CAUTIONS[lang][c] for c in d["cautions"])
+                       + "  " + ui["fit_yield_note"], new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_text_color(30, 30, 30)
 
     section(pdf, ui["d_money"])
     _money_box(pdf, ui, d)

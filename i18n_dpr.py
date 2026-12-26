@@ -3,6 +3,24 @@ These entries are merged into i18n.UI.  NOTE: Hindi and Bengali wording should b
 """
 
 _D = {
+    "fit_possible": ("Possible in this season, but take care:", "इस मौसम में संभव है, पर सावधानी रखें:", "এই মৌসুমে সম্ভব, তবে সাবধান থাকুন:"),
+    "fit_poor": ("Not recommended in this season. Risky:", "इस मौसम में अनुशंसित नहीं है। जोखिम भरा:", "এই মৌসুমে সুপারিশ করা হয় না। ঝুঁকিপূর্ণ:"),
+    "fit_yield_note": ("The expected yield in the crop plan is lowered for this season.", "इस मौसम के लिए फसल योजना में अनुमानित उपज घटाई गई है।", "এই মৌসুমের জন্য ফসল পরিকল্পনায় সম্ভাব্য ফলন কমানো হয়েছে।"),
+    "no_test": (
+        "I do not have a soil test report (use standard doses for my region)",
+        "मेरे पास मिट्टी जांच रिपोर्ट नहीं है (मेरे क्षेत्र की मानक मात्रा इस्तेमाल करें)",
+        "আমার কাছে মাটি পরীক্ষার রিপোর্ট নেই (আমার অঞ্চলের মানক মাত্রা ব্যবহার করুন)",
+    ),
+    "no_test_info": (
+        "Without a soil test, the plan uses standard doses for your district and crop. A soil test makes the plan fit your own field and can save money on fertiliser.",
+        "मिट्टी जांच के बिना योजना आपके जिले और फसल की मानक मात्रा पर बनेगी। मिट्टी जांच से योजना आपके अपने खेत के अनुसार बनती है और खाद पर पैसे बच सकते हैं।",
+        "মাটি পরীক্ষা ছাড়া পরিকল্পনা আপনার জেলা ও ফসলের মানক মাত্রায় তৈরি হবে। মাটি পরীক্ষা করালে পরিকল্পনা আপনার নিজের জমির উপযোগী হয় এবং সারে টাকা বাঁচতে পারে।",
+    ),
+    "no_test_pdf": (
+        "No soil test was used. Doses are standard values for this region and crop. A soil test will fit the plan to your field.",
+        "मिट्टी जांच का उपयोग नहीं हुआ। मात्राएं इस क्षेत्र और फसल की मानक हैं। मिट्टी जांच से योजना आपके खेत के अनुसार बनेगी।",
+        "মাটি পরীক্ষা ব্যবহার করা হয়নি। মাত্রা এই অঞ্চল ও ফসলের মানক মান। মাটি পরীক্ষা করালে পরিকল্পনা আপনার জমির উপযোগী হবে।",
+    ),
     # ---------------------------------------------------------------- short report ----
     "q_soil": ("Your soil", "आपकी मिट्टी", "আপনার মাটি"),
     "q_lime": (

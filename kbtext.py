@@ -259,3 +259,26 @@ PEST_SIGN = {lang: {k: v[3 + i] for k, v in _PESTS.items()} for i, lang in enume
 WET_COOL = {"late_blight", "early_blight", "blast", "blb", "downy_mildew", "alternaria", "anthracnose", "black_rot",
             "damping_off", "white_rust", "leaf_blight_maize", "rust", "collar_rot", "bact_wilt"}
 DRY_HOT = {"mites", "thrips", "whitefly", "aphid", "leaf_curl_virus", "powdery_mildew"}
+
+# ------------------------------------------------------ season cautions (off-season sowing) --
+_CAUTIONS = {
+    "rain": ("Heavy rain can cause waterlogging, disease and pest attack. Use raised beds, keep drains open, choose tolerant varieties and use a rain cover where possible.",
+             "भारी बारिश से जलभराव, रोग और कीट का हमला हो सकता है। ऊंची क्यारियां बनाएं, नालियां खुली रखें, सहनशील किस्म चुनें और संभव हो तो बारिश से ढकें।",
+             "ভারী বৃষ্টিতে জল জমা, রোগ ও পোকার আক্রমণ হতে পারে। উঁচু বেড করুন, নালা খোলা রাখুন, সহনশীল জাত বেছে নিন এবং সম্ভব হলে বৃষ্টি থেকে ঢেকে রাখুন।"),
+    "cold": ("Cold nights and frost slow growth and can kill young plants. Cover the nursery and young plants at night and avoid sowing just before the coldest weeks.",
+             "ठंडी रातें और पाला बढ़वार रोकते हैं और छोटे पौधे मार सकते हैं। रात में नर्सरी और छोटे पौधों को ढकें और सबसे ठंडे हफ्तों से ठीक पहले बुवाई न करें।",
+             "ঠান্ডা রাত ও কুয়াশা-তুষার বৃদ্ধি কমায় এবং ছোট চারা মেরে ফেলতে পারে। রাতে বীজতলা ও ছোট চারা ঢেকে দিন এবং সবচেয়ে ঠান্ডা সপ্তাহের ঠিক আগে বপন করবেন না।"),
+    "heat": ("Heat causes flower and fruit drop and stress. Mulch the soil, irrigate more often (morning or evening), use heat-tolerant varieties and shade the nursery.",
+             "गर्मी से फूल और फल झड़ते हैं और पौधे तनाव में आते हैं। मल्च बिछाएं, सुबह या शाम ज्यादा बार सिंचाई करें, गर्मी सहने वाली किस्म लें और नर्सरी को छाया दें।",
+             "গরমে ফুল ও ফল ঝরে যায় এবং গাছ চাপে পড়ে। মালচ দিন, সকালে বা সন্ধ্যায় বেশি বার সেচ দিন, গরম সহনশীল জাত নিন এবং বীজতলায় ছায়া দিন।"),
+    "irrigation": ("This season needs assured irrigation. Check that water will be available at the important stages before you sow.",
+                   "इस मौसम में पक्की सिंचाई चाहिए। बुवाई से पहले देख लें कि जरूरी अवस्थाओं में पानी मिलेगा।",
+                   "এই মৌসুমে নিশ্চিত সেচ লাগে। বপনের আগে দেখে নিন গুরুত্বপূর্ণ ধাপে জল পাওয়া যাবে কি না।"),
+    "variety": ("Use only the early or season-specific variety that your KVK recommends for this season.",
+                "इस मौसम के लिए केवल वही जल्दी पकने वाली या मौसम के अनुकूल किस्म लें जो आपका केवीके सुझाए।",
+                "এই মৌসুমের জন্য শুধু আপনার কেভিকে-র সুপারিশ করা আগাম বা মৌসুম-উপযোগী জাত নিন।"),
+    "notfit": ("This is not a usual season for this crop. Expect a lower yield and higher risk. Talk to your KVK or agriculture officer, or choose another crop.",
+               "यह इस फसल का सामान्य मौसम नहीं है। कम उपज और अधिक जोखिम की संभावना है। अपने केवीके या कृषि अधिकारी से बात करें, या दूसरी फसल चुनें।",
+               "এটি এই ফসলের স্বাভাবিক মৌসুম নয়। কম ফলন ও বেশি ঝুঁকির সম্ভাবনা। আপনার কেভিকে বা কৃষি আধিকারিকের সঙ্গে কথা বলুন, অথবা অন্য ফসল বেছে নিন।"),
+}
+CAUTIONS = {lang: {k: v[i] for k, v in _CAUTIONS.items()} for i, lang in enumerate(LANGS)}

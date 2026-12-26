@@ -3,6 +3,8 @@ Soil test -> complete crop nutrition plan, in English / हिन्दी / ব
 (The app name is only a suggestion. Change it in `i18n.py`, the `app_name` line.)
 
 ## What is new in version 3
+* **Every crop in every season.** Pick any crop for any season. If the season is unusual for that crop, the app shows a caution (rain, cold, heat, irrigation, variety, or "not a usual season") and lowers the expected yield in the crop plan. The cautions are in `kb/season_fit.csv` and `kbtext.py`; edit them as your team learns.
+* **No soil test? No problem.** Tick "I do not have a soil test report" in section 3. The plan then uses standard doses for the crop and region, and says so on the PDF.
 * **Short report.** The farmer's PDF now holds only what is needed: soil in 4 coloured boxes, what to buy, when to apply, sprays, the 3 main pest/disease alerts for each crop, and at most 3 tips. The place table, per-nutrient soil notes, long disclaimers and repeated tables are gone. With several crops there is one shopping list for the whole farm. The photo of the soil report is added only if you tick the box.
 * **Crop plan (DPR) as a second PDF, per crop.** Choose the sowing / transplanting date and the labour wage; the app builds a day-by-day work plan with real dates, labour (person-days) and cost, a cost budget, income in a bad / likely / good year (with and without paid family labour), break-even price and yield, a pest and disease watch, risks, and a blank record sheet to fill in during the season. Expected prices can be changed on screen.
 * **Pest and disease watch** for every crop (symptoms in plain words, when to look, prevention and safe bio-control first). A simple rain / heat rule marks "weather risk now". It is a rule of thumb, not a forecast.
@@ -42,6 +44,7 @@ Everything in the `kb/` folder (yields, prices, labour days, costs, sowing dates
 | `dpr_report.py` | Makes the crop plan PDF |
 | `kb/crop_dpr.csv` | Per crop and season: duration, seed, spacing, yield and price cases, costs, default sowing date |
 | `kb/schedule.csv` | The work calendar in days after sowing (day 0), with labour days per acre |
+| `kb/season_fit.csv` | For every crop and season: good / possible / poor, and which cautions to show |
 | `kb/pests.csv` | Pest and disease list per crop with days, severity, weather trigger, prevention and bio-control codes |
 | `kbtext.py` | Words for the work steps, measures and pests in 3 languages |
 | `i18n_dpr.py` | Text for the short report and crop plan screens and PDFs |

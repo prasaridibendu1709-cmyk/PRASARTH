@@ -36,7 +36,7 @@ def _page_icon():
     return "🌱"
 
 
-st.set_page_config(page_title="Mati Sathi - PRASARI", page_icon=_page_icon(), layout="centered")
+st.set_page_config(page_title="PRASARTH", page_icon=_page_icon(), layout="centered")
 
 SOIL_FIELDS = ["n", "oc", "clay", "k", "p", "cec"]
 API_NAME = {"n": "nitrogen", "oc": "organic_carbon", "clay": "clay", "k": "potassium", "p": "phosphorus", "cec": "cec"}
@@ -91,7 +91,7 @@ def read_with_gemini(image_bytes: bytes, mime: str) -> dict:
     from google.genai import types
 
     client = genai.Client(api_key=key)
-    models = [_secret("GEMINI_MODEL")] if _secret("GEMINI_MODEL") else ["gemini-2.5-flash", "gemini-2.0-flash"]
+    models = [_secret("GEMINI_MODEL")] if _secret("GEMINI_MODEL") else ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
     last = None
     for model in models:
         try:
@@ -246,55 +246,61 @@ with st.container(border=True):
 
 # 3. Soil report -----------------------------------------------------------
 section(3, ui["s3"])
-upload = st.file_uploader(ui["upload"], type=["jpg", "jpeg", "png"], key="report_photo")
-photo_bytes = None
-attach_photo = False
-if upload is not None:
-    photo_bytes = upload.getvalue()
-    st.image(photo_bytes, use_container_width=True)
-    attach_photo = st.checkbox(ui["attach_photo"], value=False, key="attach_photo")
-    if st.button("🔍 " + ui["read_btn"]):
-        with st.spinner(ui["reading"]):
-            try:
-                apply_extraction(read_with_gemini(photo_bytes, upload.type or "image/jpeg"))
-                st.session_state["read_msg"] = "read_ok"
-                st.session_state.pop("read_err", None)
-            except RuntimeError:
-                st.session_state["read_msg"] = "no_key"
-            except Exception as e:
-                st.session_state["read_msg"] = "read_fail"
-                st.session_state["read_err"] = f"{type(e).__name__}: {str(e)[:600]}"
-msg = st.session_state.get("read_msg")
-if msg == "read_ok":
-    st.success(ui["read_ok"])
-elif msg in ("read_fail", "no_key"):
-    st.warning(ui[msg])
-    if st.session_state.get("read_err"):
-        with st.expander(ui["tech"]):
-            st.code(st.session_state["read_err"])
+no_test = st.checkbox(ui["no_test"], key="no_test")
+soil, ratings = {}, {n: "medium" for n in ("n", "p", "k", "oc")}
+ph, photo_bytes, attach_photo = None, None, False
+if no_test:
+    st.info(ui["no_test_info"])
+else:
+    upload = st.file_uploader(ui["upload"], type=["jpg", "jpeg", "png"], key="report_photo")
+    photo_bytes = None
+    attach_photo = False
+    if upload is not None:
+        photo_bytes = upload.getvalue()
+        st.image(photo_bytes, use_container_width=True)
+        attach_photo = st.checkbox(ui["attach_photo"], value=False, key="attach_photo")
+        if st.button("🔍 " + ui["read_btn"]):
+            with st.spinner(ui["reading"]):
+                try:
+                    apply_extraction(read_with_gemini(photo_bytes, upload.type or "image/jpeg"))
+                    st.session_state["read_msg"] = "read_ok"
+                    st.session_state.pop("read_err", None)
+                except RuntimeError:
+                    st.session_state["read_msg"] = "no_key"
+                except Exception as e:
+                    st.session_state["read_msg"] = "read_fail"
+                    st.session_state["read_err"] = f"{type(e).__name__}: {str(e)[:600]}"
+    msg = st.session_state.get("read_msg")
+    if msg == "read_ok":
+        st.success(ui["read_ok"])
+    elif msg in ("read_fail", "no_key"):
+        st.warning(ui[msg])
+        if st.session_state.get("read_err"):
+            with st.expander(ui["tech"]):
+                st.code(st.session_state["read_err"])
 
-with st.container(border=True):
-    d1, d2 = st.columns(2)
-    d1.date_input(ui["scan_date"], value=None, key="scan_date", format="DD/MM/YYYY")
-    d2.text_input(ui["scan_id"], key="scan_id")
-    st.caption(ui["values_hint"])
-    soil, ratings = {}, {}
-    for f in SOIL_FIELDS:
-        st.markdown(f"**{ui['p_' + f]}**")
-        c1, c2, c3 = st.columns([1, 1, 1])
-        lo = c1.number_input(ui["min"], min_value=0.0, value=None, step=0.01, format="%.2f", key=f"{f}_min")
-        hi = c2.number_input(ui["max"], min_value=0.0, value=None, step=0.01, format="%.2f", key=f"{f}_max")
-        if lo is None and hi is not None:
-            lo = hi
-        if hi is None and lo is not None:
-            hi = lo
-        if lo is not None and hi is not None:
-            soil[f] = (min(lo, hi), max(lo, hi))
-            if f in engine.THRESHOLDS:
-                ratings[f] = engine.classify(f, (lo + hi) / 2)
-                c3.markdown(f'<br><span class="chip {ratings[f]}">{ui["r_" + ratings[f]]}</span>', unsafe_allow_html=True)
-    st.text_input(ui["texture"], key="texture")
-    ph = st.number_input(ui["ph_label"], min_value=3.0, max_value=10.0, value=None, step=0.1, format="%.1f", key="ph")
+    with st.container(border=True):
+        d1, d2 = st.columns(2)
+        d1.date_input(ui["scan_date"], value=None, key="scan_date", format="DD/MM/YYYY")
+        d2.text_input(ui["scan_id"], key="scan_id")
+        st.caption(ui["values_hint"])
+        soil, ratings = {}, {}
+        for f in SOIL_FIELDS:
+            st.markdown(f"**{ui['p_' + f]}**")
+            c1, c2, c3 = st.columns([1, 1, 1])
+            lo = c1.number_input(ui["min"], min_value=0.0, value=None, step=0.01, format="%.2f", key=f"{f}_min")
+            hi = c2.number_input(ui["max"], min_value=0.0, value=None, step=0.01, format="%.2f", key=f"{f}_max")
+            if lo is None and hi is not None:
+                lo = hi
+            if hi is None and lo is not None:
+                hi = lo
+            if lo is not None and hi is not None:
+                soil[f] = (min(lo, hi), max(lo, hi))
+                if f in engine.THRESHOLDS:
+                    ratings[f] = engine.classify(f, (lo + hi) / 2)
+                    c3.markdown(f'<br><span class="chip {ratings[f]}">{ui["r_" + ratings[f]]}</span>', unsafe_allow_html=True)
+        st.text_input(ui["texture"], key="texture")
+        ph = st.number_input(ui["ph_label"], min_value=3.0, max_value=10.0, value=None, step=0.1, format="%.1f", key="ph")
 
 # 4. Crops and land --------------------------------------------------------
 SHARES = {"whole": 1.0, "half": 0.5, "third": 1 / 3, "quarter": 0.25}
@@ -316,6 +322,11 @@ for i in range(n_crops):
         crop_names = {c["crop"]: c["names"][lang] for c in season_crops}
         crop_key = s2c.selectbox(ui["crop"], list(crop_names), format_func=crop_names.get, key=f"crop_{i}_{season_i}")
         crop_i = next(c for c in season_crops if c["crop"] == crop_key)
+        fit_i, fit_codes = dpr.season_fit(crop_key, season_i)
+        if fit_i != "good":
+            box = st.warning if fit_i == "poor" else st.info
+            box("**" + ui["fit_" + fit_i] + "**\n\n" + "\n".join("- " + kbtext.CAUTIONS[lang][c] for c in fit_codes)
+                + "\n\n" + ui["fit_yield_note"])
         share = st.selectbox(ui["share_label"], list(SHARES) + ["custom"], format_func=lambda s: ui["share_" + s], key=f"share_{i}")
         if share == "custom":
             q1, q2 = st.columns(2)
@@ -346,9 +357,9 @@ if REG_ON:
 
 # Generate -----------------------------------------------------------------
 if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
-    needed = all(k in soil for k in ("n", "oc", "k", "p"))
+    needed = no_test or all(k in soil for k in ("n", "oc", "k", "p"))
     if not (farmer.strip() and needed and land_ha > 0 and all(c["area_ha"] > 0 for c in crop_inputs)
-            and st.session_state.get("scan_date")):
+            and (no_test or st.session_state.get("scan_date"))):
         st.session_state.pop("report", None)
         st.error(ui["fill_required"])
     else:
@@ -356,15 +367,17 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
             "farmer": farmer.strip(), "village": village.strip(), "block": block.strip(), "mobile": mobile.strip(),
             "plot": plot.strip(), "prepared_by": prepared_by.strip(), "shg": shg.strip(),
             "state": state, "district": district, "region": region, "irrigation": irrigation,
-            "test_date": st.session_state["scan_date"], "scan_id": (st.session_state.get("scan_id") or "").strip(),
-            "soil": soil, "ratings": ratings, "texture": (st.session_state.get("texture") or "").strip(), "ph": ph,
+            "test_date": dt.date.today() if no_test else st.session_state["scan_date"],
+            "scan_id": "" if no_test else (st.session_state.get("scan_id") or "").strip(),
+            "soil": soil, "ratings": ratings, "texture": "" if no_test else (st.session_state.get("texture") or "").strip(), "ph": ph,
             "land_ha": land_ha, "land_area": float(land_area), "land_unit": land_unit, "approach": approach,
             "crops": crop_inputs, "photo": photo_bytes if attach_photo else None, "today": dt.date.today(),
         })
+        report["no_test"] = no_test
         st.session_state["report"] = report
         st.session_state["save_status"] = None
         st.session_state["change"] = None
-        if REG_ON and consent:
+        if REG_ON and consent and not no_test:
             mids = {k: sum(v) / 2 for k, v in soil.items()}
             ok_h, prev = records.fetch_history(REG_URL, REG_TOKEN, mobile, plot) if records.digits10(mobile) else (False, [])
             if ok_h and prev:
@@ -385,6 +398,8 @@ if report:
     k2.metric(ui["land_tested"], f"{report['land_area']:g} {ui['unit_' + report['land_unit']]}")
     k3.metric(ui["total_cost"], f"₹ {report['cost']:,.0f}")
     st.caption(f"{ui['report_id']}: {report['report_id']}")
+    if report.get("no_test"):
+        st.info(ui["no_test_info"])
 
     ss = st.session_state.get("save_status")
     if ss == "ok":
@@ -498,7 +513,8 @@ if report:
             st.caption(ui["cost_note"])
         pos += 1
     with tabs[pos]:
-        for line in i18n.render_advice(lang, report["soil_advice"], entries[0]["crop"]):
+        soil_items = [it for it in report["soil_advice"] if not report.get("no_test") or it[0].startswith("zone_")]
+        for line in i18n.render_advice(lang, soil_items, entries[0]["crop"]):
             st.markdown("- " + line)
         if len(entries) > 1:
             st.info(ui["rot_note"])

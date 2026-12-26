@@ -170,7 +170,16 @@ def seasons_available(crops):
 
 
 def crops_for_season(crops, season):
-    return [c for c in crops if c["season"] == season]
+    """Every crop can be chosen in every season. If crops.csv has no row for that season, the crop's usual
+    dose row is used with the season changed (the app then shows a season caution)."""
+    out, seen = [], set()
+    for c in crops:
+        if c["crop"] in seen:
+            continue
+        seen.add(c["crop"])
+        exact = next((x for x in crops if x["crop"] == c["crop"] and x["season"] == season), None)
+        out.append(exact or dict(c, season=season))
+    return out
 
 
 # -------------------------------------------------------------- soil rating ----

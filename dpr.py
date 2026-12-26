@@ -16,6 +16,11 @@ import kbtext
 KB = Path(__file__).parent / "kb"
 DEFAULT_WAGE = 300  # Rs per person-day (assumption; the user can change it)
 SEV_ORDER = {"H": 0, "M": 1, "L": 2}
+SEASONS = ("kharif", "rabi", "zaid")
+SEASON_SOW = {"kharif": "07-05", "rabi": "11-10", "zaid": "03-01"}  # default sowing day for off-season choices
+YIELD_FACTOR = {"good": 1.0, "possible": 0.85, "poor": 0.6}
+PROTECT_FACTOR = {"good": 1.0, "possible": 1.3, "poor": 1.5}
+BASE_PREF = {"kharif": ("kharif", "zaid", "rabi"), "rabi": ("rabi", "zaid", "kharif"), "zaid": ("zaid", "rabi", "kharif")}
 SPRAY_DAS = {"veg": 0.30, "flower": 0.60, "fill": 0.80}  # share of first-harvest day (approximate)
 NUM_FIELDS = ["nursery_days", "first_harvest_das", "last_harvest_das", "seed_kg", "seed_price", "yield_low", "yield_likely",
               "yield_high", "price_low", "price_likely", "price_high", "machine", "irrigation", "plant_protection",
@@ -29,7 +34,7 @@ def _read(name: str) -> list[dict]:
 
 @lru_cache(maxsize=1)
 def load_kb() -> dict:
-    cd, sched, pests = {}, {}, {}
+    cd, sched, pests, fit = {}, {}, {}, {}
     for r in _read("crop_dpr.csv"):
         for k in NUM_FIELDS:
             r[k] = float(r[k])
@@ -42,15 +47,33 @@ def load_kb() -> dict:
         r["das_from"], r["das_to"] = int(r["das_from"]), int(r["das_to"])
         for s in ([r["season"]] if r["season"] else [k[1] for k in cd if k[0] == r["crop"]]):
             pests.setdefault((r["crop"], s), []).append(r)
-    return {"crop": cd, "schedule": sched, "pests": pests}
+    for r in _read("season_fit.csv"):
+        fit[(r["crop"], r["season"])] = (r["fit"], [c for c in r["cautions"].split(";") if c])
+    return {"crop": cd, "schedule": sched, "pests": pests, "fit": fit}
+
+
+def base_key(crop: str, season: str) -> tuple[str, str]:
+    """The data row to use: the exact crop-season if we have it, else the crop's nearest season."""
+    kb = load_kb()["crop"]
+    for s in BASE_PREF[season]:
+        if (crop, s) in kb:
+            return (crop, s)
+    raise KeyError((crop, season))
 
 
 def has_dpr(crop: str, season: str) -> bool:
-    return (crop, season) in load_kb()["crop"]
+    return any(k[0] == crop for k in load_kb()["crop"])
+
+
+def season_fit(crop: str, season: str) -> tuple[str, list[str]]:
+    """('good' | 'possible' | 'poor', caution codes). Codes are texts in kbtext.CAUTIONS."""
+    return load_kb()["fit"].get((crop, season), ("good", []))
 
 
 def default_sow_date(crop: str, season: str, today: dt.date) -> dt.date:
-    mm, dd = (int(x) for x in load_kb()["crop"][(crop, season)]["default_sow_mmdd"].split("-"))
+    native = (crop, season) in load_kb()["crop"]
+    mmdd = load_kb()["crop"][(crop, season)]["default_sow_mmdd"] if native else SEASON_SOW[season]
+    mm, dd = (int(x) for x in mmdd.split("-"))
     d = dt.date(today.year, mm, dd)
     if d < today - dt.timedelta(days=20):
         d = dt.date(today.year + 1, mm, dd)
@@ -59,7 +82,7 @@ def default_sow_date(crop: str, season: str, today: dt.date) -> dt.date:
 
 # ------------------------------------------------------------------ pests ----
 def pest_list(crop: str, season: str) -> list[dict]:
-    rows = load_kb()["pests"].get((crop, season), [])
+    rows = load_kb()["pests"].get(base_key(crop, season), [])
     return sorted(rows, key=lambda r: (SEV_ORDER[r["severity"]], r["das_from"]))
 
 
@@ -110,8 +133,15 @@ def build(report: dict, entry: dict, crop: dict, sow_date: dt.date, wage: float 
           prices: dict | None = None, wx: dict | None = None) -> dict:
     """Everything the DPR needs, language-free (codes only; texts come from kbtext / dpr_report)."""
     kb = load_kb()
-    key = (entry["crop"]["crop"], entry["season"])
-    meta = kb["crop"][key]
+    key = base_key(entry["crop"]["crop"], entry["season"])
+    meta = dict(kb["crop"][key])
+    fit, cautions = season_fit(entry["crop"]["crop"], entry["season"])
+    if fit != "good":  # off-season: lower yield, more plant-protection and irrigation spend
+        for k in ("yield_low", "yield_likely", "yield_high"):
+            meta[k] *= YIELD_FACTOR[fit]
+        meta["plant_protection"] *= PROTECT_FACTOR[fit]
+        if "irrigation" in cautions or "heat" in cautions:
+            meta["irrigation"] *= 1.3
     acre = entry["plan"]["area_acre"]
     prices = prices or {}
     price = {k: float(prices.get(k, meta[f"price_{k}"])) for k in ("low", "likely", "high")}
@@ -171,7 +201,7 @@ def build(report: dict, entry: dict, crop: dict, sow_date: dt.date, wage: float 
     key_dates += [("harvest_start", sow_date + dt.timedelta(days=fh)), ("harvest_end", sow_date + dt.timedelta(days=he))]
 
     pests = []
-    for r in pest_list(*key):
+    for r in pest_list(entry["crop"]["crop"], entry["season"]):
         d = dict(r)
         d["date_from"] = sow_date + dt.timedelta(days=r["das_from"])
         d["date_to"] = sow_date + dt.timedelta(days=r["das_to"])
@@ -184,5 +214,5 @@ def build(report: dict, entry: dict, crop: dict, sow_date: dt.date, wage: float 
         "cost_per_acre": cost / acre if acre else 0, "scenarios": scenarios, "price": price,
         "breakeven_price": cost / yields["likely"] if yields["likely"] else 0,
         "breakeven_yield": cost / price["likely"] if price["likely"] else 0,
-        "key_dates": key_dates, "pests": pests, "status": meta["status"],
+        "key_dates": key_dates, "pests": pests, "status": meta["status"], "fit": fit, "cautions": cautions,
     }

@@ -13,6 +13,11 @@ kb = dpr.load_kb()
 
 # ---- 1. data is complete and consistent ------------------------------------------------------
 pairs = {(c["crop"], c["season"]) for c in crops}
+assert all(len(E.crops_for_season(crops, s)) == len({c["crop"] for c in crops}) for s in ("kharif", "rabi", "zaid")), "every crop in every season"
+for (cr, se), (ft, codes) in kb["fit"].items():
+    assert ft in ("good", "possible", "poor") and all(c in kbtext.CAUTIONS["en"] for c in codes), (cr, se)
+    assert (ft == "good") == ((cr, se) in kb["crop"]), (cr, se)
+    assert ft == "good" or codes, (cr, se)
 for key, meta in kb["crop"].items():
     assert key in pairs, f"{key} missing in crops.csv"
     assert key in kb["schedule"], f"{key} has no schedule"
@@ -52,19 +57,22 @@ ratings = {"n": "low", "p": "medium", "k": "high", "oc": "low"}
 soil = {"n": (200, 240), "oc": (0.4, 0.5), "k": (300, 340), "p": (14, 18)}
 region = next(r for r in E.load_regions() if r["state"] == "Jharkhand")
 today = dt.date(2026, 12, 25)
-for c in crops:
-    key = (c["crop"], c["season"])
-    if key not in kb["crop"]:
-        continue
+all_pairs = [(c, s) for s in dpr.SEASONS for c in E.crops_for_season(crops, s) if dpr.has_dpr(c["crop"], s)]
+assert len(all_pairs) == 60
+for c, season in all_pairs:
+    key = (c["crop"], season)
     for ap in E.APPROACHES:
         form = dict(farmer="T", village="V", block="B", mobile="", plot="", prepared_by="P", shg="", state="Jharkhand",
                     district=region["district"], region=region, irrigation="rainfed", test_date=today, scan_id="",
                     soil=soil, ratings=ratings, texture="", ph=5.0, land_ha=0.8 * E.ACRE_HA, land_area=0.8, land_unit="acre",
-                    approach=ap, crops=[dict(crop=c, season=c["season"], area_ha=0.5 * E.ACRE_HA, area=0.5, unit="acre")],
+                    approach=ap, crops=[dict(crop=c, season=season, area_ha=0.5 * E.ACRE_HA, area=0.5, unit="acre")],
                     photo=None, today=today)
         rep = E.assemble_report(form)
         e = rep["entries"][0]
-        d = dpr.build(rep, e, c, dpr.default_sow_date(c["crop"], c["season"], today), wage=300)
+        d = dpr.build(rep, e, c, dpr.default_sow_date(c["crop"], season, today), wage=300)
+        assert d["fit"] == dpr.season_fit(c["crop"], season)[0]
+        if d["fit"] != "good":
+            assert d["scenarios"]["likely"]["yield"] < dpr.load_kb()["crop"][dpr.base_key(c["crop"], season)]["yield_likely"] * d["acre"]
         cal = d["calendar"]
         assert cal == sorted(cal, key=lambda r: (r["das_from"], r["das_to"]))
         assert abs(sum(r["labour_pd"] for r in cal) - d["labour_pd"]) < 1e-6
@@ -74,7 +82,7 @@ for c in crops:
         assert abs(s["likely"]["net_cash"] - s["likely"]["net"] - d["labour_pd"] * 300) < 1e-6
         assert d["sow_date"] >= today - dt.timedelta(days=20)
         assert any(r["op"] == "harvest" for r in cal) and any(r["op"] == "basal" for r in cal)
-        if ap == "inorganic" and len(c["days"]) > 1:
+        if ap == "inorganic" and len(c["days"]) > 1 and d["fit"] == "good":
             assert any(r["op"].startswith("topdress") for r in cal), key
 print("DPR logic OK for every crop-season and approach")
 

@@ -113,6 +113,14 @@ def _crop_block(pdf, ui, pn, lang, report, idx, e, multi) -> None:
         section(pdf, f"{idx}. {head}", dark=True)
     else:
         section(pdf, head, dark=True)
+    fit, codes = dpr.season_fit(crop["crop"], e["season"])
+    if fit != "good":
+        pdf.set_font("main", size=9)
+        pdf.set_text_color(160, 60, 20)
+        pdf.multi_cell(0, 4.8, ui["fit_" + fit] + "  " + "  ".join(kbtext.CAUTIONS[lang][c] for c in codes),
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_text_color(30, 30, 30)
+        pdf.ln(1)
     if not multi:
         section(pdf, ui["pdf_buy"])
         _buy_table(pdf, ui, pn, plan["all_totals"], plan["cost"])
@@ -142,12 +150,16 @@ def build_pdf(report: dict, lang: str) -> bytes:
     place = f"{i18n.STATE_NAMES[lang][report['state']]} / {report['district']}"
     where = " / ".join(x for x in (report["village"], report["block"]) if x) or "-"
     rows = [(ui["farmer_name"], report["farmer"], ui["report_id"], report["report_id"]),
-            (ui["village"] + " / " + ui["block"], where, ui["scan_date"], report["test_date"].strftime("%d-%m-%Y")),
+            (ui["village"] + " / " + ui["block"], where, ui["scan_date"], "-" if report.get("no_test") else report["test_date"].strftime("%d-%m-%Y")),
             (ui["state"] + " / " + ui["district"], place, ui["pdf_advice_date"], report["today"].strftime("%d-%m-%Y"))]
     table(pdf, (38, 62, 38, 48), rows, size=9, line_height=5.6)
 
     section(pdf, ui["q_soil"])
-    _soil_chips(pdf, ui, report)
+    if report.get("no_test"):
+        pdf.set_font("main", size=9.5)
+        pdf.multi_cell(0, 5.2, ui["no_test_pdf"], new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    else:
+        _soil_chips(pdf, ui, report)
     if report["lime_kg"] > 0:
         pdf.set_font("main", size=9.5)
         pdf.multi_cell(0, 5.2, "•  " + ui["q_lime"].format(kg=engine.fmt_qty("lime", report["lime_kg"]).replace(" kg", "")),
