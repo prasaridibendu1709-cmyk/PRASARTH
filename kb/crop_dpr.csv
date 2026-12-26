@@ -1,0 +1,29 @@
+crop,season,method,nursery_days,first_harvest_das,last_harvest_das,seed_kg,seed_price,spacing_cm,yield_low,yield_likely,yield_high,price_low,price_likely,price_high,machine,irrigation,plant_protection,materials,misc,harvest_pd_per_q,default_sow_mmdd,status,note
+paddy,kharif,transplant,25,105,112,10,50,20x15,12,18,24,1900,2200,2400,4000,1500,1000,300,800,0.7,07-10,draft,Medium duration variety. Day 0 = transplanting.
+maize,kharif,direct,0,85,105,8,250,60x20,12,18,24,1800,2100,2400,3000,500,800,300,800,0.5,06-20,draft,Grain yield (dry). Green cob sale gives a different income.
+maize,rabi,direct,0,120,135,8,250,60x20,14,22,30,1800,2100,2400,3000,2500,800,300,800,0.5,11-15,draft,
+mustard,rabi,direct,0,95,110,1.6,150,30x10,2.5,4,5.5,5200,6000,6600,2500,800,700,200,400,2.0,10-20,draft,
+potato,rabi,direct,0,75,100,800,28,60x20,60,90,120,700,1100,1600,3500,2000,4000,500,3000,0.5,11-10,draft,Seed tubers about 800 kg per acre. Prices swing a lot.
+tomato,rabi,transplant,28,65,120,0.06,25000,60x45,80,120,170,600,1000,1700,3500,2500,4500,7000,3000,0.6,11-20,draft,Staked hybrid.
+tomato,kharif,transplant,28,60,100,0.06,25000,60x45,50,80,120,1000,1800,3000,3500,800,6000,7000,3000,0.6,07-20,draft,"Rainy-season tomato is risky; use raised beds, stakes, rain cover if possible."
+brinjal,kharif,transplant,30,55,150,0.03,30000,75x60,100,140,200,700,1200,2000,3500,2000,5000,2500,3000,0.5,07-15,draft,
+brinjal,rabi,transplant,30,60,140,0.03,30000,75x60,90,130,180,700,1200,2000,3500,2500,5000,2500,3000,0.5,11-01,draft,
+cucumber,zaid,direct,0,40,80,0.6,3000,150x60,40,65,90,800,1300,2000,2500,3000,3000,6000,2500,0.6,03-01,draft,Trellis recommended.
+cucumber,kharif,direct,0,38,75,0.6,3000,150x60,35,55,80,800,1300,2000,2500,800,3500,6000,2500,0.6,06-25,draft,
+beans,kharif,direct,0,50,85,10,150,45x10,20,32,45,1500,2500,4000,2500,500,1800,500,1500,1.2,07-05,draft,"French bean, green pods."
+beans,rabi,direct,0,55,90,10,150,45x10,20,32,45,1500,2500,4000,2500,1800,1800,500,1500,1.2,10-25,draft,"French bean, green pods."
+pigeonpea,kharif,direct,0,160,190,6,130,90x20,3,5,7,6500,7500,8000,2000,400,1500,200,600,2.5,06-25,draft,Long duration (about 6 months).
+chilli,kharif,transplant,35,70,150,0.07,20000,60x45,20,35,55,2000,3500,5500,3000,1500,5000,2500,3000,1.5,07-20,draft,Green chilli.
+cowpea,kharif,direct,0,45,80,8,150,45x10,15,25,35,1500,2500,3800,2500,500,1500,300,1200,1.2,07-01,draft,Green pods.
+cowpea,zaid,direct,0,42,75,8,150,45x10,15,25,35,1500,2500,3800,2500,2500,1500,300,1200,1.2,03-10,draft,Green pods.
+capsicum,rabi,transplant,35,70,130,0.04,70000,60x45,60,100,150,1500,2500,4500,3500,2500,6000,8000,3500,0.6,11-10,draft,Open field. Mulch and stakes recommended.
+cauliflower,rabi,transplant,25,55,95,0.1,15000,45x45,70,100,130,700,1200,2200,3000,2000,3500,800,3000,0.5,10-15,draft,
+cabbage,rabi,transplant,25,65,100,0.1,12000,45x45,100,150,200,400,800,1400,3000,2000,3000,800,3000,0.4,11-01,draft,
+radish,rabi,direct,0,40,55,3,500,30x10,50,80,110,500,900,1500,2500,1200,800,200,1500,0.4,10-15,draft,
+coriander,rabi,direct,0,35,60,8,150,20x5,15,25,40,1500,2800,5000,2500,1500,600,100,1200,1.5,10-25,draft,Leaf (green) crop.
+watermelon,zaid,direct,0,80,100,0.35,12000,200x60,80,140,200,500,900,1400,3000,3000,3000,4500,4000,0.4,02-10,draft,Mulch recommended.
+ridgegourd,zaid,direct,0,55,110,1.5,800,150x60,35,55,80,1200,2000,3200,2500,3000,3000,6000,2500,0.8,03-01,draft,Trellis needed.
+ridgegourd,kharif,direct,0,50,105,1.5,800,150x60,35,55,80,1200,2000,3200,2500,800,3500,6000,2500,0.8,06-25,draft,Trellis needed.
+bittergourd,zaid,direct,0,55,110,2,1500,150x60,25,40,60,2000,3200,5000,2500,3000,3000,6000,2500,0.8,03-01,draft,Trellis needed.
+bittergourd,kharif,direct,0,50,105,2,1500,150x60,25,40,60,2000,3200,5000,2500,800,3500,6000,2500,0.8,06-25,draft,Trellis needed.
+pointedgourd,zaid,direct,0,80,200,1,10000,150x100,20,35,55,2500,4000,6000,2500,3000,3000,6000,2500,0.8,02-25,draft,Planted by vine cuttings (about 2000). Perennial. First-year numbers shown. Least certain entry.

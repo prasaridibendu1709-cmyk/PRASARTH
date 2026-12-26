@@ -3,7 +3,7 @@ import engine as E
 
 crops = E.load_crops()
 regions = E.load_regions()
-assert len(crops) == 17
+assert len(crops) == 35
 assert len(regions) == 63, len(regions)
 for st, n in (("West Bengal", 27), ("Jharkhand", 24), ("Meghalaya", 12)):
     assert len(E.districts_of(regions, st)) == n, st
@@ -148,3 +148,89 @@ for ap in E.APPROACHES:
         print("  day", s["days"], ", ".join(f"{k} {E.fmt_qty(k, q)}" for k, q in s["items"]))
     for sp_ in x["sprays"]:
         print("  spray", sp_["stage"], sp_["product"], f"{sp_['conc']:g} {sp_['unit']}/L", f"-> {E.fmt_qty(sp_['product'], sp_['total_qty'])}")
+
+# ======================= multi-crop: one soil test, several crops =======================
+land_ha = 1 * E.ACRE_HA
+ph = 4.8
+lime_once = E.lime_plan(ph, land_ha)
+assert abs(lime_once - 400 * land_ha) < 1e-9 and E.lime_plan(6.0, land_ha) == 0 and E.lime_plan(None, land_ha) == 0
+
+mustard = next(c for c in crops if c["crop"] == "mustard")
+paddy = next(c for c in crops if c["crop"] == "paddy")
+gram = next(c for c in crops if c["crop"] == "chickpea")
+plans = [
+    E.recommend(paddy, ratings, 1, "acre", "partial", True, ph, with_lime=False),   # kharif, whole acre
+    E.recommend(mustard, ratings, 0.5, "acre", "partial", True, ph, with_lime=False),  # rabi, half acre
+    E.recommend(gram, ratings, 0.5, "acre", "partial", True, ph, with_lime=False),  # rabi, other half
+]
+assert all("lime" not in p["all_totals"] for p in plans)  # lime must not be repeated per crop
+tot, cost = E.combine_plans(plans, lime_once)
+assert abs(tot["lime"] - lime_once) < 1e-9
+for key in ("urea", "dap", "mop", "fym"):
+    assert abs(tot.get(key, 0) - sum(p["all_totals"].get(key, 0) for p in plans)) < 1e-6
+assert abs(cost - (sum(p["cost"] for p in plans) + E.PRODUCTS["lime"]["price"] * lime_once)) < 1e-6
+
+# same-season overlap check
+assert E.overbooked_seasons([("kharif", land_ha), ("rabi", land_ha / 2), ("rabi", land_ha / 2)], land_ha) == []
+assert E.overbooked_seasons([("rabi", land_ha), ("rabi", land_ha / 2)], land_ha) == ["rabi"]
+assert E.overbooked_seasons([("kharif", land_ha), ("rabi", land_ha), ("zaid", land_ha)], land_ha) == []  # rotation is fine
+
+# soil advice appears once, crop advice per crop, and together they equal the single-crop advice
+sa = E.soil_advice_items(ratings, "jh_central_ne", ph, land_ha)
+ca = E.crop_advice_items(paddy, "partial", "rainfed", ratings, plans[0])
+assert [k for k, _ in sa].count("adj") == 3 and "ph_acid" in [k for k, _ in sa]
+assert "crop" in [k for k, _ in ca] and "adj" not in [k for k, _ in ca] and "zone_acid" not in [k for k, _ in ca]
+combo = E.advice_items(ratings, paddy, "partial", "jh_central_ne", "rainfed", ph, E.recommend(paddy, ratings, 1, "acre", "partial", True, ph))
+assert sorted(k for k, _ in combo) == sorted(k for k, _ in sa + ca)
+
+# report ids look right and differ
+import re as _re
+rid = E.new_report_id()
+assert _re.fullmatch(r"MS-\d{6}-\d{4}", rid), rid
+print("\nMulti-crop checks passed: lime once =", f"{lime_once:.0f} kg", "| 3 crops whole-farm cost Rs", f"{cost:.0f}", "| id", rid)
+
+# ----------------------------- assemble_report -----------------------------------------
+import datetime as _dt
+form = dict(
+    farmer="Test Didi", village="Masalia", block="Masalia", mobile="9876543210", plot="12/3", prepared_by="CRP", shg="SHG",
+    state="Jharkhand", district="Dumka", region=dumka, irrigation="rainfed",
+    test_date=_dt.date(2026, 3, 18), scan_id="X1", soil=soil, ratings=ratings, texture="Clay Loam", ph=4.8,
+    land_ha=1 * E.ACRE_HA, land_area=1.0, land_unit="acre", approach="partial",
+    crops=[
+        dict(crop=paddy, season="kharif", area_ha=1 * E.ACRE_HA, area=1.0, unit="acre"),
+        dict(crop=mustard, season="rabi", area_ha=0.5 * E.ACRE_HA, area=0.5, unit="acre"),
+        dict(crop=gram, season="rabi", area_ha=0.5 * E.ACRE_HA, area=0.5, unit="acre"),
+    ],
+    photo=None, today=_dt.date(2026, 11, 15),
+)
+rep = E.assemble_report(form)
+assert len(rep["entries"]) == 3 and rep["overbooked"] == []
+assert abs(rep["lime_kg"] - E.lime_plan(4.8, form["land_ha"])) < 1e-9
+assert abs(rep["totals"]["lime"] - rep["lime_kg"]) < 1e-9 and all("lime" not in e["plan"]["all_totals"] for e in rep["entries"])
+assert abs(rep["cost"] - E.combine_plans([e["plan"] for e in rep["entries"]], rep["lime_kg"])[1]) < 1e-9
+assert [k for k, _ in rep["soil_advice"]].count("adj") == 3
+# area_ha must be what the plan used
+assert abs(rep["entries"][1]["plan"]["area_ha"] - 0.5 * E.ACRE_HA) < 1e-9
+form2 = dict(form, crops=[dict(crop=wheat, season="rabi", area_ha=form["land_ha"], area=1.0, unit="acre"),
+                          dict(crop=mustard, season="rabi", area_ha=form["land_ha"], area=1.0, unit="acre")])
+assert E.assemble_report(form2)["overbooked"] == ["rabi"]
+print("assemble_report checks passed")
+
+# ----------------------------- records (register payload) ---------------------------------
+import json as _json
+import records as R
+assert R.digits10("+91 98765-43210") == "9876543210" and R.digits10("") == ""
+body = R.build_payload(rep, "T0KEN")
+_json.dumps(body)  # must be plain JSON (no dates / objects left over)
+r0 = body["report"]
+assert body["token"] == "T0KEN" and r0["mobile"] == "9876543210" and r0["report_id"] == rep["report_id"]
+assert r0["test_date"] == "2026-03-18" and r0["n_rating"] == "low" and r0["district"] == "Dumka"
+assert len(r0["crops"]) == 3 and r0["crops"][1]["area_acre"] == 0.5 and "paddy" in r0["crops_summary"]
+assert r0["land_acre"] == 1.0 and r0["total_cost"] == round(rep["cost"])
+# history helper
+rows = [{"test_date": "2025-11-02", "n_mid": 250, "p_mid": 20, "k_mid": 150, "oc_mid": 0.6},
+        {"test_date": "2026-03-18", "n_mid": 238, "p_mid": 30.6, "k_mid": 177, "oc_mid": 0.91}]
+ch = R.change_since_last({"n": 260, "p": 31, "k": 170, "oc": 0.95}, rows)
+assert ch == {"n": 22.0, "p": 0.4, "k": -7.0, "oc": 0.04}, ch
+assert R.change_since_last({"n": 1}, []) is None
+print("records checks passed")

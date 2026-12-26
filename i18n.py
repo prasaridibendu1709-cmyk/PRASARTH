@@ -11,7 +11,7 @@ ORG_NAME = "PRASARI"
 
 _T = {
     # ---- name, header ------------------------------------------------------
-    "app_name": ("PRASARTH", "PRASARTH", "PRASARTH"),
+    "app_name": ("Mati Sathi", "मिट्टी साथी", "মাটির সাথী"),
     "app_tag": (
         "Soil test to complete crop nutrition plan",
         "मिट्टी जांच से पूरी फसल पोषण योजना",
@@ -184,6 +184,64 @@ _T = {
         "সঠিক পরামর্শের জন্য আপনার স্থানীয় কৃষি আধিকারিক বা কৃষি বিজ্ঞান কেন্দ্রের (KVK) সঙ্গে যোগাযোগ করুন।",
     ),
 }
+
+# ---- version 2.1: several crops from one soil test, saved reports, history -----
+_T2 = {
+    "s4": ("Crops and land", "फसलें और जमीन", "ফসল ও জমি"),
+    "mobile": ("Farmer's mobile number (used to find earlier reports)", "किसान का मोबाइल नंबर (पुरानी रिपोर्ट खोजने के लिए)", "কৃষকের মোবাইল নম্বর (আগের রিপোর্ট খুঁজতে)"),
+    "land_tested": ("Land area covered by this soil test", "इस मिट्टी जांच वाली जमीन का क्षेत्रफल", "এই মাটি পরীক্ষার জমির পরিমাণ"),
+    "n_crops": ("How many crops do you want advice for?", "आप कितनी फसलों की सलाह चाहते हैं?", "আপনি কয়টি ফসলের পরামর্শ চান?"),
+    "crop_n": ("Crop {n}", "फसल {n}", "ফসল {n}"),
+    "share_label": ("Land used for this crop", "इस फसल के लिए जमीन", "এই ফসলের জন্য জমি"),
+    "share_whole": ("Whole land", "पूरी जमीन", "পুরো জমি"),
+    "share_half": ("Half of the land", "आधी जमीन", "অর্ধেক জমি"),
+    "share_third": ("One third", "एक तिहाई", "এক তৃতীয়াংশ"),
+    "share_quarter": ("One quarter", "एक चौथाई", "এক চতুর্থাংশ"),
+    "share_custom": ("Other (type the area)", "अन्य (क्षेत्रफल लिखें)", "অন্য (পরিমাণ লিখুন)"),
+    "overlap_warn": (
+        "In {season} the crops together use more land than the land tested. If this is not mixed cropping, please check the areas.",
+        "{season} में फसलें मिलाकर जांची गई जमीन से अधिक जमीन ले रही हैं। अगर यह मिश्रित खेती नहीं है तो कृपया क्षेत्रफल जांचें।",
+        "{season}-এ ফসলগুলি মিলে পরীক্ষিত জমির চেয়ে বেশি জমি নিচ্ছে। মিশ্র চাষ না হলে অনুগ্রহ করে জমির পরিমাণ দেখুন।",
+    ),
+    "rot_note": (
+        "One soil test is used for all crops. For crops later in the year, test again if you can.",
+        "सभी फसलों के लिए एक ही मिट्टी जांच का उपयोग हुआ है। साल में बाद की फसलों के लिए हो सके तो दोबारा जांच करें।",
+        "সব ফসলের জন্য একটাই মাটি পরীক্ষা ব্যবহার হয়েছে। বছরের পরের ফসলের জন্য পারলে আবার পরীক্ষা করুন।",
+    ),
+    "tab_all": ("🧾 All crops together", "🧾 सभी फसलें एक साथ", "🧾 সব ফসল একসঙ্গে"),
+    "tab_soil": ("🌱 Soil advice", "🌱 मिट्टी की सलाह", "🌱 মাটির পরামর্শ"),
+    "all_title": ("Everything to buy for all crops", "सभी फसलों के लिए क्या खरीदें", "সব ফসলের জন্য কী কিনবেন"),
+    "lime_once_note": ("Lime is counted once for the whole land.", "चूना पूरी जमीन के लिए एक बार गिना गया है।", "চুন পুরো জমির জন্য একবারই ধরা হয়েছে।"),
+    "col_land": ("Land", "जमीन", "জমি"),
+    "pdf_summary": ("Your crops at a glance", "आपकी फसलें एक नज़र में", "আপনার ফসল এক নজরে"),
+    "pdf_soil_adv": ("What your soil is telling us", "आपकी मिट्टी क्या बता रही है", "আপনার মাটি কী বলছে"),
+    "pdf_all_buy": ("Shopping list for all crops", "सभी फसलों की खरीद सूची", "সব ফসলের কেনার তালিকা"),
+    "report_id": ("Report ID", "रिपोर्ट आईडी", "রিপোর্ট আইডি"),
+    "consent": (
+        "The farmer agrees that PRASARI may save her details and this report for follow-up.",
+        "किसान सहमत है कि प्रसारी फॉलो-अप के लिए उसकी जानकारी और यह रिपोर्ट सुरक्षित रख सकता है।",
+        "কৃষক সম্মত যে প্রসারী ফলো-আপের জন্য তাঁর তথ্য ও এই রিপোর্ট সংরক্ষণ করতে পারে।",
+    ),
+    "save_ok": ("Saved in the PRASARI register.", "प्रसारी रजिस्टर में सुरक्षित हो गया।", "প্রসারী রেজিস্টারে সংরক্ষিত হয়েছে।"),
+    "save_fail": (
+        "Could not save in the register now (no internet, or the register is not set up). The report is still ready to download.",
+        "अभी रजिस्टर में सुरक्षित नहीं हो सका (इंटरनेट नहीं, या रजिस्टर सेट नहीं)। रिपोर्ट फिर भी डाउनलोड के लिए तैयार है।",
+        "এখন রেজিস্টারে সংরক্ষণ করা যায়নি (ইন্টারনেট নেই, বা রেজিস্টার চালু নেই)। রিপোর্ট তবুও ডাউনলোডের জন্য তৈরি।",
+    ),
+    "save_retry": ("Try saving again", "फिर से सुरक्षित करने की कोशिश करें", "আবার সংরক্ষণের চেষ্টা করুন"),
+    "hist_btn": ("🔎 Find earlier tests of this farmer (by mobile)", "🔎 इस किसान की पुरानी जांचें खोजें (मोबाइल से)", "🔎 এই কৃষকের আগের পরীক্ষা খুঁজুন (মোবাইল দিয়ে)"),
+    "hist_title": ("Earlier soil tests", "पुरानी मिट्टी जांचें", "আগের মাটি পরীক্ষা"),
+    "hist_none": ("No earlier report found for this mobile number.", "इस मोबाइल नंबर पर कोई पुरानी रिपोर्ट नहीं मिली।", "এই মোবাইল নম্বরে আগের কোনো রিপোর্ট পাওয়া যায়নি।"),
+    "hist_off": ("The register is not set up in this app yet.", "इस ऐप में रजिस्टर अभी सेट नहीं है।", "এই অ্যাপে রেজিস্টার এখনও চালু হয়নি।"),
+    "hist_need_mobile": ("Enter the farmer's mobile number first.", "पहले किसान का मोबाइल नंबर भरें।", "আগে কৃষকের মোবাইল নম্বর লিখুন।"),
+    "hist_fail": ("Could not reach the register. Try again with internet.", "रजिस्टर तक नहीं पहुंच सके। इंटरनेट के साथ फिर कोशिश करें।", "রেজিস্টারে পৌঁছানো যায়নি। ইন্টারনেট থাকলে আবার চেষ্টা করুন।"),
+    "hist_date": ("Test date", "जांच की तारीख", "পরীক্ষার তারিখ"),
+    "hist_change": ("Change since the last saved test", "पिछली सुरक्षित जांच के बाद बदलाव", "সর্বশেষ সংরক্ষিত পরীক্ষার পর পরিবর্তন"),
+}
+_T.update(_T2)
+from i18n_dpr import _D as _T3  # crop plan (DPR) and short-report text
+_T.update(_T3)
+
 UI = {lang: {k: v[i] for k, v in _T.items()} for i, lang in enumerate(LANGS)}
 
 STATE_NAMES = {

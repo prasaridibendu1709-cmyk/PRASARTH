@@ -1,8 +1,23 @@
-# PRASARTH - version 2
+# Mati Sathi (मिट्टी साथी / মাটির সাথী) - version 3
 Soil test -> complete crop nutrition plan, in English / हिन्दी / বাংলা. A PRASARI initiative.
 (The app name is only a suggestion. Change it in `i18n.py`, the `app_name` line.)
 
-## What is new in version 2
+## What is new in version 3
+* **Short report.** The farmer's PDF now holds only what is needed: soil in 4 coloured boxes, what to buy, when to apply, sprays, the 3 main pest/disease alerts for each crop, and at most 3 tips. The place table, per-nutrient soil notes, long disclaimers and repeated tables are gone. With several crops there is one shopping list for the whole farm. The photo of the soil report is added only if you tick the box.
+* **Crop plan (DPR) as a second PDF, per crop.** Choose the sowing / transplanting date and the labour wage; the app builds a day-by-day work plan with real dates, labour (person-days) and cost, a cost budget, income in a bad / likely / good year (with and without paid family labour), break-even price and yield, a pest and disease watch, risks, and a blank record sheet to fill in during the season. Expected prices can be changed on screen.
+* **Pest and disease watch** for every crop (symptoms in plain words, when to look, prevention and safe bio-control first). A simple rain / heat rule marks "weather risk now". It is a rule of thumb, not a forecast.
+* **20 crops covered** (28 crop-season combinations): paddy, maize, mustard, potato, tomato, brinjal, cucumber, beans, pigeon pea, chilli, cowpea, capsicum, cauliflower, cabbage, radish, coriander, watermelon, ridge gourd, bitter gourd, pointed gourd. Other crops in `crops.csv` (wheat, chickpea, lentil, groundnut, okra, onion) get the short report but not yet a crop plan.
+
+### IMPORTANT: draft numbers
+Everything in the `kb/` folder (yields, prices, labour days, costs, sowing dates, work schedule, pest lists) and the new doses in `crops.csv` are **draft values written without access to local research data**. Every row says `status = draft`. Please have them checked by your agronomy team / BAU Ranchi / KVK, and edit the CSV files in Excel. The PDF says "DRAFT numbers" on it until you decide otherwise.
+**Chemical pesticide names are deliberately not shown.** The app tells the farmer to ask the KVK or agriculture officer for a product registered for that crop and pest. After an expert has checked a row in `kb/pests.csv`, write the product text in the `chem` column and change `chem_status` to `reviewed`; it then appears in the crop plan.
+
+## What was new in version 2.1
+* **Several crops from ONE soil test.** Tell the app how much land the test covers (for example 1 acre), choose 1 to 4 crops, and for each crop its season and share of the land (whole / half / one third / one quarter / type an area). You get a separate plan for every crop, an **"All crops together"** shopping list (lime is counted once), and **one PDF** with a page per crop. If crops in the same season add up to more than the tested land, the app warns (fine for mixed cropping).
+* **Saved reports (optional).** With the consent tick-box, each report is saved in a free Google Sheet (a PRASARI register: tab "Reports" = one row per soil test, tab "Crops" = one row per crop). Every report has an ID (e.g. MS-261115-4821) printed on the PDF. The sheet can feed Power BI.
+* **Earlier tests and change over time.** Enter the farmer's mobile number and tap "Find earlier tests"; the app lists her saved tests, and when you make a new plan it shows the change in N, P, K and organic carbon since the last saved test.
+
+## What was new in version 2
 * New look: header with the PRASARI logo and app name, 3-step strip, numbered cards, colour chips for Low / Medium / High.
 * **Four ways to feed the soil:** Chemical, Partial organic (about 25% less chemical + compost + bio-fertiliser), Complete organic (compost, oil-cake, rock phosphate / bone meal, ash) and Natural farming (Jeevamrit).
 * **Special sprays:** water-soluble 19:19:19, 0:52:34, 13:0:45, calcium nitrate, borax, zinc sulphate, multi-micronutrients, DAP/urea 2% for pulses; for organic and natural farming: Jeevamrit, Panchagavya, Vermiwash. Sprays for a nutrient the soil already has in plenty are left out. Mix quantity is given per 15-litre pump.
@@ -16,25 +31,51 @@ Soil test -> complete crop nutrition plan, in English / हिन्दी / ব
 |---|---|
 | `app.py` | The app screen |
 | `engine.py` | All calculations. Settings you may tune are at the top (marked ASSUMPTION) |
-| `crops.csv` | 17 crop rows (doses, split schedule, names and crop advice in 3 languages). Edit in Excel/Sheets |
+| `crops.csv` | 35 crop rows (doses, split schedule, names and crop advice in 3 languages). Edit in Excel/Sheets |
 | `regions.csv` | All districts: state, district, latitude, longitude, farming zone |
 | `i18n.py` | All text in 3 languages |
-| `pdf_report.py` | Makes the PDF |
+| `records.py` | Optional: saves reports to / reads earlier tests from the Google Sheet register |
+| `apps_script/Code.gs` | Optional: the small Google Apps Script that powers the register |
+| `pdf_report.py` | Makes the short report PDF |
+| `pdf_common.py` | Shared PDF helpers |
+| `dpr.py` | Crop plan logic: calendar, budget, income cases, pest watch |
+| `dpr_report.py` | Makes the crop plan PDF |
+| `kb/crop_dpr.csv` | Per crop and season: duration, seed, spacing, yield and price cases, costs, default sowing date |
+| `kb/schedule.csv` | The work calendar in days after sowing (day 0), with labour days per acre |
+| `kb/pests.csv` | Pest and disease list per crop with days, severity, weather trigger, prevention and bio-control codes |
+| `kbtext.py` | Words for the work steps, measures and pests in 3 languages |
+| `i18n_dpr.py` | Text for the short report and crop plan screens and PDFs |
 | `assets/logo.png` | **You add this:** the PRASARI logo (see below) |
 | `fonts/` | Three Noto font files (already uploaded in version 1) |
-| `test_engine.py` | Self-check for the calculations |
+| `test_engine.py`, `test_dpr.py` | Self-checks (`python test_engine.py`, `python test_dpr.py`) |
 
 ## How to upgrade your live app (no coding)
 1. Unzip `soil_advisor_v2.zip`. Put the PRASARI logo in the `assets` folder and name it exactly `logo.png` (PNG, preferably square-ish, under 500 KB).
 2. Open your GitHub repository -> **Add file** -> **Upload files**. Drag in everything from the v2 folder **except the `fonts` folder** (your fonts are already there) - include `assets`. Files with the same name are replaced.
 3. Click **Commit changes**. Wait one minute; your Streamlit app updates by itself. If it does not, open the app and choose **Reboot** from the menu.
-4. `crops.csv` has new columns, so it must be replaced (step 2 does that).
+4. Version 3 adds the `kb` folder and several new files; upload everything again (step 2). `crops.csv` is replaced too.
+
+## Save reports to a Google Sheet (optional, free, about 10 minutes)
+Without this the app works exactly as before; reports are just not saved. To switch it on:
+1. Make a new Google Sheet (sheets.new) with your PRASARI Google account. Name it e.g. "Mati Sathi Register".
+2. In the sheet: **Extensions -> Apps Script**. Delete everything in the editor and paste the whole of `apps_script/Code.gs`.
+3. In the first lines, replace `CHANGE-THIS-TO-A-LONG-RANDOM-PASSWORD` with your own long random password (letters and numbers, 20+ characters). Click the save icon.
+4. Click **Deploy -> New deployment**. Type: **Web app**. *Execute as:* **Me**. *Who has access:* **Anyone**. Click Deploy, and **Authorize** when Google asks (choose your account -> Advanced -> Go to project -> Allow).
+5. Copy the **Web app URL** (it ends with `/exec`).
+6. In Streamlit: your app -> **Settings -> Secrets**, and add these two lines (keep the `GEMINI_API_KEY` line if you have it):
+   `SHEET_WEBHOOK_URL = "paste the /exec URL"`
+   `SHEET_TOKEN = "the same password you put in the script"`
+7. Save. A tick-box "The farmer agrees that PRASARI may save her details..." now appears above the **Make my plan** button. Only when it is ticked is anything saved.
+Notes: the sheet holds farmers' names and mobile numbers, so share it only with the people who need it and follow PRASARI's data-protection rules. Anyone who knows both the URL and the password can read or add rows, so keep them private. If you ever change the script, use **Deploy -> Manage deployments -> Edit -> New version**.
 
 ## Installing the app on a phone
 It is a web app, so there is nothing to download from the Play Store. Add it to the home screen:
 * **Android (Chrome):** open the app link -> tap the **three dots** (top right) -> **Add to Home screen** (or **Install app**) -> Add. An icon appears on the home screen.
 * **iPhone (Safari):** open the link in Safari -> tap **Share** -> **Add to Home Screen** -> Add.
-It opens like an app from the icon, but it **needs an internet connection** (see "Next ideas").
+It opens like an app from the icon, but it **needs an internet connection**. A true offline version needs a different build (see "Offline use" below).
+
+## Offline use (not in this version)
+Streamlit apps always need internet, because the calculations run on the server. An offline version means a second, separate app built as an installable web app (PWA) that does the calculations on the phone itself, stores reports on the phone and syncs to the register when the signal returns. It is a significant build and a decision for PRASARI; the engine, crop table, district table and text here would be reused.
 
 ## Before wide use - please validate (important)
 * All doses in `crops.csv` and the rules in `engine.py` are **starting values**, not official recommendations. Have your agronomy team check each crop against BAU Ranchi / ICAR / State Agriculture Department / KVK recommendations.

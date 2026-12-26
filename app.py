@@ -1,4 +1,4 @@
-"""PRASARTH - soil test to complete crop nutrition plan (English / Hindi / Bengali).
+"""Mati Sathi - soil test to complete crop nutrition plan (English / Hindi / Bengali).
 
 Run locally:  streamlit run app.py
 """
@@ -14,8 +14,12 @@ from pathlib import Path
 
 import streamlit as st
 
+import dpr
+import dpr_report
 import engine
 import i18n
+import kbtext
+import records
 from pdf_report import MissingFontError, build_pdf
 
 BASE = Path(__file__).parent
@@ -32,7 +36,7 @@ def _page_icon():
     return "🌱"
 
 
-st.set_page_config(page_title="PRASARTH", page_icon=_page_icon(), layout="centered")
+st.set_page_config(page_title="Mati Sathi - PRASARI", page_icon=_page_icon(), layout="centered")
 
 SOIL_FIELDS = ["n", "oc", "clay", "k", "p", "cec"]
 API_NAME = {"n": "nitrogen", "oc": "organic_carbon", "clay": "clay", "k": "potassium", "p": "phosphorus", "cec": "cec"}
@@ -180,17 +184,41 @@ st.markdown(
 )
 
 # 1. Farmer ----------------------------------------------------------------
+REG_URL, REG_TOKEN = _secret("SHEET_WEBHOOK_URL"), _secret("SHEET_TOKEN")
+REG_ON = bool(REG_URL and REG_TOKEN)
+
 section(1, ui["s1"])
 with st.container(border=True):
     farmer = st.text_input(ui["farmer_name"], key="farmer")
     c1, c2 = st.columns(2)
     village = c1.text_input(ui["village"], key="village")
     block = c2.text_input(ui["block"], key="block")
+    mobile = st.text_input(ui["mobile"], key="mobile")
     with st.expander(ui["more"]):
-        mobile = st.text_input(ui["mobile"], key="mobile")
         plot = st.text_input(ui["plot"], key="plot")
         prepared_by = st.text_input(ui["prepared_by"], key="prepared_by")
         shg = st.text_input(ui["shg"], key="shg")
+    if st.button(ui["hist_btn"]):
+        if not records.digits10(mobile):
+            st.session_state["hist"] = ("need_mobile", [])
+        elif not REG_ON:
+            st.session_state["hist"] = ("off", [])
+        else:
+            ok, rows = records.fetch_history(REG_URL, REG_TOKEN, mobile, plot)
+            st.session_state["hist"] = ("ok" if ok else "fail", rows)
+    hist = st.session_state.get("hist")
+    if hist:
+        status, rows = hist
+        if status == "ok" and rows:
+            st.markdown(f"**{ui['hist_title']}**")
+            st.table([{
+                ui["hist_date"]: r["test_date"], ui["p_n"]: r.get("n_mid", ""), ui["p_p"]: r.get("p_mid", ""),
+                ui["p_k"]: r.get("k_mid", ""), ui["p_oc"]: r.get("oc_mid", ""), ui["crop"]: r.get("crops_summary", ""),
+            } for r in rows])
+        elif status == "ok":
+            st.info(ui["hist_none"])
+        else:
+            st.warning(ui["hist_" + status])
 
 # 2. Place -----------------------------------------------------------------
 section(2, ui["s2"])
@@ -220,9 +248,11 @@ with st.container(border=True):
 section(3, ui["s3"])
 upload = st.file_uploader(ui["upload"], type=["jpg", "jpeg", "png"], key="report_photo")
 photo_bytes = None
+attach_photo = False
 if upload is not None:
     photo_bytes = upload.getvalue()
     st.image(photo_bytes, use_container_width=True)
+    attach_photo = st.checkbox(ui["attach_photo"], value=False, key="attach_photo")
     if st.button("🔍 " + ui["read_btn"]):
         with st.spinner(ui["reading"]):
             try:
@@ -266,17 +296,42 @@ with st.container(border=True):
     st.text_input(ui["texture"], key="texture")
     ph = st.number_input(ui["ph_label"], min_value=3.0, max_value=10.0, value=None, step=0.1, format="%.1f", key="ph")
 
-# 4. Crop and land ---------------------------------------------------------
+# 4. Crops and land --------------------------------------------------------
+SHARES = {"whole": 1.0, "half": 0.5, "third": 1 / 3, "quarter": 0.25}
 section(4, ui["s4"])
 with st.container(border=True):
-    season = st.selectbox(ui["season"], engine.seasons_available(crops), format_func=lambda s: ui["season_" + s], key="season")
-    season_crops = engine.crops_for_season(crops, season)
-    crop_names = {c["crop"]: c["names"][lang] for c in season_crops}
-    crop_key = st.selectbox(ui["crop"], list(crop_names), format_func=crop_names.get, key=f"crop_{season}")
-    crop = next(c for c in season_crops if c["crop"] == crop_key)
-    a1, a2 = st.columns(2)
-    area = a1.number_input(ui["area"], min_value=0.0, value=None, step=0.1, key="area")
-    unit = a2.selectbox(ui["unit"], list(engine.HA_PER_UNIT), format_func=lambda u: ui["unit_" + u], key="unit")
+    l1, l2 = st.columns(2)
+    land_area = l1.number_input(ui["land_tested"], min_value=0.0, value=None, step=0.1, key="land_area")
+    land_unit = l2.selectbox(ui["unit"], list(engine.HA_PER_UNIT), format_func=lambda u: ui["unit_" + u], key="land_unit", index=1)
+    land_ha = (land_area or 0.0) * engine.HA_PER_UNIT[land_unit]
+    n_crops = st.radio(ui["n_crops"], [1, 2, 3, 4], horizontal=True, key="n_crops")
+
+crop_inputs = []
+for i in range(n_crops):
+    with st.container(border=True):
+        st.markdown(f"**🌾 {ui['crop_n'].format(n=i + 1)}**")
+        s1c, s2c = st.columns(2)
+        season_i = s1c.selectbox(ui["season"], engine.seasons_available(crops), format_func=lambda s: ui["season_" + s], key=f"season_{i}")
+        season_crops = engine.crops_for_season(crops, season_i)
+        crop_names = {c["crop"]: c["names"][lang] for c in season_crops}
+        crop_key = s2c.selectbox(ui["crop"], list(crop_names), format_func=crop_names.get, key=f"crop_{i}_{season_i}")
+        crop_i = next(c for c in season_crops if c["crop"] == crop_key)
+        share = st.selectbox(ui["share_label"], list(SHARES) + ["custom"], format_func=lambda s: ui["share_" + s], key=f"share_{i}")
+        if share == "custom":
+            q1, q2 = st.columns(2)
+            ca = q1.number_input(ui["area"], min_value=0.0, value=None, step=0.1, key=f"carea_{i}")
+            cu = q2.selectbox(ui["unit"], list(engine.HA_PER_UNIT), format_func=lambda u: ui["unit_" + u], key=f"cunit_{i}", index=1)
+            area_i, unit_i = ca or 0.0, cu
+            area_ha_i = area_i * engine.HA_PER_UNIT[cu]
+        else:
+            area_ha_i = land_ha * SHARES[share]
+            unit_i = land_unit
+            area_i = (land_area or 0.0) * SHARES[share]
+        crop_inputs.append({"crop": crop_i, "season": season_i, "area_ha": area_ha_i, "area": area_i, "unit": unit_i})
+
+over = engine.overbooked_seasons([(c["season"], c["area_ha"]) for c in crop_inputs], land_ha) if land_ha > 0 else []
+for s in over:
+    st.warning(ui["overlap_warn"].format(season=ui["season_" + s]))
 
 # 5. Approach --------------------------------------------------------------
 section(5, ui["s5"])
@@ -285,42 +340,72 @@ approach = st.radio(
     captions=[ui["apc_" + a] for a in engine.APPROACHES], key="approach", label_visibility="collapsed",
 )
 
+consent = False
+if REG_ON:
+    consent = st.checkbox(ui["consent"], key="consent")
+
 # Generate -----------------------------------------------------------------
 if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
     needed = all(k in soil for k in ("n", "oc", "k", "p"))
-    if not (farmer.strip() and needed and area and st.session_state.get("scan_date")):
+    if not (farmer.strip() and needed and land_ha > 0 and all(c["area_ha"] > 0 for c in crop_inputs)
+            and st.session_state.get("scan_date")):
         st.session_state.pop("report", None)
         st.error(ui["fill_required"])
     else:
-        acid_zone = "acid" in zinfo["flags"] or (ph is not None and ph < engine.PH_ACID)
-        plan = engine.recommend(crop, ratings, float(area), unit, approach, acid_zone=acid_zone, ph=ph)
-        st.session_state["report_id"] = st.session_state.get("report_id", 0) + 1
-        st.session_state["report"] = {
-            "id": st.session_state["report_id"],
-            "farmer": farmer.strip(), "village": village.strip(), "block": block.strip(),
-            "mobile": mobile.strip(), "plot": plot.strip(), "prepared_by": prepared_by.strip(), "shg": shg.strip(),
-            "state": state, "district": district, "zone": region["zone"], "lat": region["lat"], "lon": region["lon"],
+        report = engine.assemble_report({
+            "farmer": farmer.strip(), "village": village.strip(), "block": block.strip(), "mobile": mobile.strip(),
+            "plot": plot.strip(), "prepared_by": prepared_by.strip(), "shg": shg.strip(),
+            "state": state, "district": district, "region": region, "irrigation": irrigation,
             "test_date": st.session_state["scan_date"], "scan_id": (st.session_state.get("scan_id") or "").strip(),
-            "soil": dict(soil), "ratings": dict(ratings), "texture": (st.session_state.get("texture") or "").strip(),
-            "ph": ph, "crop": crop, "season": season, "area": float(area), "unit": unit,
-            "plan": plan,
-            "advice_items": engine.advice_items(ratings, crop, approach, region["zone"], irrigation, ph, plan),
-            "photo": photo_bytes, "today": dt.date.today(),
-        }
+            "soil": soil, "ratings": ratings, "texture": (st.session_state.get("texture") or "").strip(), "ph": ph,
+            "land_ha": land_ha, "land_area": float(land_area), "land_unit": land_unit, "approach": approach,
+            "crops": crop_inputs, "photo": photo_bytes if attach_photo else None, "today": dt.date.today(),
+        })
+        st.session_state["report"] = report
+        st.session_state["save_status"] = None
+        st.session_state["change"] = None
+        if REG_ON and consent:
+            mids = {k: sum(v) / 2 for k, v in soil.items()}
+            ok_h, prev = records.fetch_history(REG_URL, REG_TOKEN, mobile, plot) if records.digits10(mobile) else (False, [])
+            if ok_h and prev:
+                st.session_state["change"] = (prev[-1]["test_date"], records.change_since_last(mids, prev))
+            ok, err = records.save_report(REG_URL, REG_TOKEN, report)
+            st.session_state["save_status"] = "ok" if ok else "fail"
 
 # Results ------------------------------------------------------------------
 report = st.session_state.get("report")
 if report:
     st.divider()
     st.subheader("🌾 " + ui["result_title"])
-    plan = report["plan"]
+    entries = report["entries"]
+    st.caption(" | ".join(f"{e['crop']['names'][lang]} ({e['area']:g} {ui['unit_' + e['unit']]})" for e in entries))
 
     k1, k2, k3 = st.columns(3)
-    k1.metric(ui["crop"], report["crop"]["names"][lang])
-    k2.metric(ui["area"], f"{report['area']:g} {ui['unit_' + report['unit']]}")
-    k3.metric(ui["total_cost"], f"₹ {plan['cost']:,.0f}")
+    k1.metric("🌾 " + ui["crop"], str(len(entries)))
+    k2.metric(ui["land_tested"], f"{report['land_area']:g} {ui['unit_' + report['land_unit']]}")
+    k3.metric(ui["total_cost"], f"₹ {report['cost']:,.0f}")
+    st.caption(f"{ui['report_id']}: {report['report_id']}")
 
-    # weather (free Open-Meteo; skipped quietly if offline)
+    ss = st.session_state.get("save_status")
+    if ss == "ok":
+        st.success(ui["save_ok"])
+    elif ss == "fail":
+        st.warning(ui["save_fail"])
+        if st.button(ui["save_retry"]):
+            ok, err = records.save_report(REG_URL, REG_TOKEN, report)
+            st.session_state["save_status"] = "ok" if ok else "fail"
+            st.rerun()
+
+    ch = st.session_state.get("change")
+    if ch and ch[1]:
+        st.markdown(f"**{ui['hist_change']}** ({ch[0]})")
+        cols = st.columns(len(ch[1]))
+        for col, (nut, delta) in zip(cols, ch[1].items()):
+            col.metric(ui["p_" + nut], f"{delta:+g}")
+
+    for s in report["overbooked"]:
+        st.warning(ui["overlap_warn"].format(season=ui["season_" + s]))
+
     wx = fetch_weather(report["lat"], report["lon"])
     wx_items = []
     if wx:
@@ -332,62 +417,94 @@ if report:
             unsafe_allow_html=True,
         )
         wx_items = engine.weather_keys(wx["past7"], wx["next3"], wx["tmax"])
+        report["wx"] = wx
     else:
         st.caption(ui["wx_fail"])
 
-    if plan.get("coverage") and plan["approach"] == "organic":
-        st.markdown(f"**{ui['cov_title']}**")
-        for nut in ("n", "p", "k"):
-            pct = min(100, round(plan["coverage"][nut]))
-            st.progress(pct / 100, text=f"{ui['cov_' + nut]}: {pct}%")
+    ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime", "gjm", "jeev",
+             "wsf192", "mkp", "kno3", "cano3", "borax", "znso4", "micro", "dap2", "urea2", "jeevs", "panch", "vwash"]
 
-    t_buy, t_when, t_spray, t_adv = st.tabs([ui["tab_buy"], ui["tab_when"], ui["tab_spray"], ui["tab_advice"]])
-
-    with t_buy:
-        order = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime", "gjm", "jeev",
-                 "wsf192", "mkp", "kno3", "cano3", "borax", "znso4", "micro", "dap2", "urea2", "jeevs", "panch", "vwash"]
+    def buy_rows(totals):
         rows = []
-        for key in order:
-            q = plan["all_totals"].get(key, 0)
+        for key in ORDER:
+            q = totals.get(key, 0)
             if q > 0:
-                rows.append({
-                    ui["col_product"]: pn[key], ui["col_qty"]: engine.fmt_qty(key, q),
-                    ui["col_bags"]: engine.bags_text(key, q), ui["col_cost"]: f"{engine.PRODUCTS[key]['price'] * q:,.0f}",
-                })
-        st.table(rows)
-        st.markdown(f"**{ui['total_cost']}: ₹ {plan['cost']:,.0f}**")
-        st.caption(ui["cost_note"])
+                rows.append({ui["col_product"]: pn[key], ui["col_qty"]: engine.fmt_qty(key, q),
+                             ui["col_bags"]: engine.bags_text(key, q), ui["col_cost"]: f"{engine.PRODUCTS[key]['price'] * q:,.0f}"})
+        return rows
 
-    with t_when:
-        rows = []
-        for stg in plan["stages"]:
-            if not stg["items"]:
-                continue
-            when = ui["when_basal"] if stg["days"] == 0 else ui["when_days"].format(d=stg["days"])
-            for i, (key, q) in enumerate(stg["items"]):
-                rows.append({ui["col_when"]: when if i == 0 else "", ui["col_product"]: pn[key], ui["col_qty"]: engine.fmt_qty(key, q)})
-        st.table(rows)
+    labels = [f"{e['crop']['names'][lang]} - {ui['season_' + e['season']].split(' (')[0]}" for e in entries]
+    if len(entries) > 1:
+        labels.append(ui["tab_all"])
+    labels.append(ui["tab_soil"])
+    tabs = st.tabs(labels)
 
-    with t_spray:
-        if plan["sprays"]:
-            rows = []
-            for sp in plan["sprays"]:
-                name = pn[sp["product"]] + (f" {ui[sp['extra']]}" if sp["extra"] else "")
-                rows.append({
-                    ui["sp_stage"]: ui["stg_" + sp["stage"]], ui["sp_product"]: name,
-                    ui["sp_pump"]: f"{sp['per_pump']:g} {sp['unit']}",
-                    ui["sp_total"]: f"{engine.fmt_qty(sp['product'], sp['total_qty'])} ({sp['pumps']} {ui['sp_pumps']})",
-                })
-            st.table(rows)
-        else:
-            st.info(ui["sp_none"])
+    for idx, e in enumerate(entries):
+        with tabs[idx]:
+            plan = e["plan"]
+            st.caption(f"{ui['season_' + e['season']]}  |  {e['area']:g} {ui['unit_' + e['unit']]}")
+            if plan.get("coverage") and plan["approach"] == "organic":
+                st.markdown(f"**{ui['cov_title']}**")
+                for nut in ("n", "p", "k"):
+                    pct = min(100, round(plan["coverage"][nut]))
+                    st.progress(pct / 100, text=f"{ui['cov_' + nut]}: {pct}%")
+            t_buy, t_when, t_spray, t_adv = st.tabs([ui["tab_buy"], ui["tab_when"], ui["tab_spray"], ui["tab_advice"]])
+            with t_buy:
+                st.table(buy_rows(plan["all_totals"]))
+                st.markdown(f"**{ui['total_cost']}: ₹ {plan['cost']:,.0f}**")
+                st.caption(ui["cost_note"])
+            with t_when:
+                rows = []
+                for stg in plan["stages"]:
+                    if not stg["items"]:
+                        continue
+                    when = ui["when_basal"] if stg["days"] == 0 else ui["when_days"].format(d=stg["days"])
+                    for j, (key, q) in enumerate(stg["items"]):
+                        rows.append({ui["col_when"]: when if j == 0 else "", ui["col_product"]: pn[key], ui["col_qty"]: engine.fmt_qty(key, q)})
+                st.table(rows)
+            with t_spray:
+                if plan["sprays"]:
+                    rows = []
+                    for sp in plan["sprays"]:
+                        name = pn[sp["product"]] + (f" {ui[sp['extra']]}" if sp["extra"] else "")
+                        rows.append({
+                            ui["sp_stage"]: ui["stg_" + sp["stage"]], ui["sp_product"]: name,
+                            ui["sp_pump"]: f"{sp['per_pump']:g} {sp['unit']}",
+                            ui["sp_total"]: f"{engine.fmt_qty(sp['product'], sp['total_qty'])} ({sp['pumps']} {ui['sp_pumps']})",
+                        })
+                    st.table(rows)
+                else:
+                    st.info(ui["sp_none"])
+            with t_adv:
+                for line in i18n.render_advice(lang, wx_items + e["advice_items"], e["crop"]):
+                    st.markdown("- " + line)
+                watch = dpr.top_pests(e["crop"]["crop"], e["season"], 3, wx)
+                if watch:
+                    st.markdown(f"**{ui['watch_title']}**")
+                    for r in watch:
+                        flag = f" ⚠️ {ui['q_risk_now']}" if r["risk_now"] else ""
+                        st.markdown(f"- **{kbtext.PEST_NAME[lang][r['pest_id']]}** ({ui['sev_' + r['severity']]}){flag}: "
+                                    f"{kbtext.PEST_SIGN[lang][r['pest_id']]}")
+                    st.caption(ui["q_ask"])
 
-    with t_adv:
-        for line in i18n.render_advice(lang, wx_items + report["advice_items"], report["crop"]):
+    pos = len(entries)
+    if len(entries) > 1:
+        with tabs[pos]:
+            st.markdown(f"**{ui['all_title']}**")
+            st.table(buy_rows(report["totals"]))
+            st.markdown(f"**{ui['total_cost']}: ₹ {report['cost']:,.0f}**")
+            if report["lime_kg"] > 0:
+                st.caption(ui["lime_once_note"])
+            st.caption(ui["cost_note"])
+        pos += 1
+    with tabs[pos]:
+        for line in i18n.render_advice(lang, report["soil_advice"], entries[0]["crop"]):
             st.markdown("- " + line)
+        if len(entries) > 1:
+            st.info(ui["rot_note"])
 
     cache = st.session_state.setdefault("pdf_cache", {})
-    ck = (report["id"], lang)
+    ck = (report["report_id"], lang)
     try:
         if ck not in cache:
             cache.clear()
@@ -401,3 +518,51 @@ if report:
         st.error(ui["pdf_failed"] + str(e))
     except Exception as e:  # keep the on-screen plan visible even if the PDF fails
         st.error(ui["pdf_failed"] + f"{type(e).__name__}: {e}")
+
+    # ---- crop plan (DPR) ------------------------------------------------------------------
+    st.divider()
+    st.subheader("🗓️ " + ui["dpr_section"])
+    st.caption(ui["dpr_help"])
+    wage = st.number_input(ui["dpr_wage"], min_value=100, max_value=1500, value=dpr.DEFAULT_WAGE, step=10, key="dpr_wage")
+    missing = [e["crop"]["names"][lang] for e in entries if not dpr.has_dpr(e["crop"]["crop"], e["season"])]
+    if missing:
+        st.info(ui["dpr_none"].format(c=", ".join(missing)))
+    dcache = st.session_state.setdefault("dpr_cache", {})
+    for idx, e in enumerate(entries):
+        ckey, sk = e["crop"]["crop"], e["season"]
+        if not dpr.has_dpr(ckey, sk):
+            continue
+        meta = dpr.load_kb()["crop"][(ckey, sk)]
+        with st.container(border=True):
+            st.markdown(f"**{e['crop']['names'][lang]} - {ui['season_' + sk].split(' (')[0]}**")
+            sow = st.date_input(ui["dpr_sow"], value=dpr.default_sow_date(ckey, sk, report["today"]),
+                                format="DD/MM/YYYY", key=f"dpr_sow_{report['report_id']}_{idx}")
+            with st.expander(ui["dpr_prices"]):
+                p1, p2, p3 = st.columns(3)
+                prices = {
+                    "low": p1.number_input(ui["dpr_price_low"], min_value=1, value=int(meta["price_low"]), step=50, key=f"dpr_pl_{idx}_{ckey}_{sk}"),
+                    "likely": p2.number_input(ui["dpr_price_likely"], min_value=1, value=int(meta["price_likely"]), step=50, key=f"dpr_pm_{idx}_{ckey}_{sk}"),
+                    "high": p3.number_input(ui["dpr_price_high"], min_value=1, value=int(meta["price_high"]), step=50, key=f"dpr_ph_{idx}_{ckey}_{sk}"),
+                }
+            plan_d = dpr.build(report, e, e["crop"], sow, wage=float(wage), prices=prices, wx=wx)
+            sc = plan_d["scenarios"]["likely"]
+            m1, m2, m3 = st.columns(3)
+            m1.metric(ui["d_total_cost"], f"₹ {plan_d['cost']:,.0f}")
+            m2.metric(ui["d_exp_income"], f"₹ {sc['income']:,.0f}")
+            m3.metric(ui["d_exp_profit_cash"], f"₹ {sc['net_cash']:,.0f}")
+            st.caption(ui["d_draft"])
+            dk = (report["report_id"], idx, lang, str(sow), wage, tuple(prices.values()))
+            try:
+                if dk not in dcache:
+                    if len(dcache) > 12:
+                        dcache.clear()
+                    dcache[dk] = dpr_report.build_dpr_pdf(report, plan_d, e["crop"], lang)
+                st.download_button(
+                    "📄 " + ui["dpr_download"].format(c=e["crop"]["names"][lang]), data=dcache[dk],
+                    file_name=f"DPR_{ckey}_{clean_filename(report['farmer'])}_{report['today']:%Y%m%d}.pdf",
+                    mime="application/pdf", key=f"dpr_dl_{idx}_{ckey}_{sk}", use_container_width=True,
+                )
+            except MissingFontError as err:
+                st.error(ui["pdf_failed"] + str(err))
+            except Exception as err:
+                st.error(ui["pdf_failed"] + f"{type(err).__name__}: {err}")

@@ -1,0 +1,5 @@
+Put the PRASARI logo here and name it exactly:   logo.png
+
+* PNG file, ideally square-ish, under 500 KB, any background (it sits on a white tile).
+* It appears in the app header, in the browser tab icon and at the top of every PDF.
+* If the file is missing the app still works, just without the logo.

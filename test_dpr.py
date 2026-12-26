@@ -1,0 +1,111 @@
+"""Checks for the crop plan (DPR), pest watch and the two PDFs.  Run:  python test_dpr.py
+If the real PDF library (fpdf2) is not installed, only the logic checks run."""
+import datetime as dt
+import sys
+
+import dpr
+import engine as E
+import i18n
+import kbtext
+
+crops = E.load_crops()
+kb = dpr.load_kb()
+
+# ---- 1. data is complete and consistent ------------------------------------------------------
+pairs = {(c["crop"], c["season"]) for c in crops}
+for key, meta in kb["crop"].items():
+    assert key in pairs, f"{key} missing in crops.csv"
+    assert key in kb["schedule"], f"{key} has no schedule"
+    assert key in kb["pests"], f"{key} has no pests"
+    assert meta["yield_low"] <= meta["yield_likely"] <= meta["yield_high"], key
+    assert meta["price_low"] <= meta["price_likely"] <= meta["price_high"], key
+    assert meta["first_harvest_das"] <= meta["last_harvest_das"], key
+    assert meta["status"] in ("draft", "reviewed"), key
+for key, rows in kb["schedule"].items():
+    for r in rows:
+        assert r["op"] in kbtext.OPS["en"], r
+        assert r["das_from"] <= r["das_to"], r
+for key, rows in kb["pests"].items():
+    for r in rows:
+        assert r["pest_id"] in kbtext.PEST_NAME["en"], r
+        assert r["severity"] in "HML" and r["trigger"] in ("", "wet", "dry"), r
+        for c in (r["prevention"] + ";" + r["bio"]).split(";"):
+            assert not c or c in kbtext.MEASURES["en"], c
+        assert r["chem_status"] == "draft" and r["chem"] == "", "chemical options must stay hidden until reviewed"
+for lang in kbtext.LANGS:  # every text exists in every language and is not empty
+    for table in (kbtext.OPS, kbtext.MEASURES, kbtext.PEST_NAME, kbtext.PEST_SIGN):
+        assert all(table[lang].values()), lang
+print("kb data OK:", len(kb["crop"]), "crop-season combinations")
+
+# the 20 crops the team asked for are all covered
+wanted = {"brinjal", "tomato", "potato", "maize", "mustard", "paddy", "cucumber", "beans", "pigeonpea", "chilli", "cowpea",
+          "capsicum", "cauliflower", "cabbage", "radish", "coriander", "watermelon", "ridgegourd", "bittergourd", "pointedgourd"}
+assert wanted <= {k[0] for k in kb["crop"]}, wanted - {k[0] for k in kb["crop"]}
+
+# ---- 2. weather rule -----------------------------------------------------------------------
+assert dpr.wx_risk("wet", 40, 0, 25) and dpr.wx_risk("wet", 0, 25, 25) and not dpr.wx_risk("wet", 5, 5, 30)
+assert dpr.wx_risk("dry", 2, 0, 38) and not dpr.wx_risk("dry", 50, 0, 38) and not dpr.wx_risk("", 90, 90, 40)
+assert not dpr.wx_risk("wet", None, None, None)
+
+# ---- 3. a full plan for every crop-season and approach ---------------------------------------
+ratings = {"n": "low", "p": "medium", "k": "high", "oc": "low"}
+soil = {"n": (200, 240), "oc": (0.4, 0.5), "k": (300, 340), "p": (14, 18)}
+region = next(r for r in E.load_regions() if r["state"] == "Jharkhand")
+today = dt.date(2026, 12, 25)
+for c in crops:
+    key = (c["crop"], c["season"])
+    if key not in kb["crop"]:
+        continue
+    for ap in E.APPROACHES:
+        form = dict(farmer="T", village="V", block="B", mobile="", plot="", prepared_by="P", shg="", state="Jharkhand",
+                    district=region["district"], region=region, irrigation="rainfed", test_date=today, scan_id="",
+                    soil=soil, ratings=ratings, texture="", ph=5.0, land_ha=0.8 * E.ACRE_HA, land_area=0.8, land_unit="acre",
+                    approach=ap, crops=[dict(crop=c, season=c["season"], area_ha=0.5 * E.ACRE_HA, area=0.5, unit="acre")],
+                    photo=None, today=today)
+        rep = E.assemble_report(form)
+        e = rep["entries"][0]
+        d = dpr.build(rep, e, c, dpr.default_sow_date(c["crop"], c["season"], today), wage=300)
+        cal = d["calendar"]
+        assert cal == sorted(cal, key=lambda r: (r["das_from"], r["das_to"]))
+        assert abs(sum(r["labour_pd"] for r in cal) - d["labour_pd"]) < 1e-6
+        assert abs(sum(v for _, v in d["budget"]) - d["cost"]) < 1e-6
+        s = d["scenarios"]
+        assert s["low"]["income"] <= s["likely"]["income"] <= s["high"]["income"]
+        assert abs(s["likely"]["net_cash"] - s["likely"]["net"] - d["labour_pd"] * 300) < 1e-6
+        assert d["sow_date"] >= today - dt.timedelta(days=20)
+        assert any(r["op"] == "harvest" for r in cal) and any(r["op"] == "basal" for r in cal)
+        if ap == "inorganic" and len(c["days"]) > 1:
+            assert any(r["op"].startswith("topdress") for r in cal), key
+print("DPR logic OK for every crop-season and approach")
+
+# ---- 4. PDFs (needs fpdf2; on the server this is installed) -------------------------------------
+try:
+    import fpdf  # noqa: F401
+except ImportError:
+    print("fpdf2 not installed: PDF checks skipped")
+    sys.exit(0)
+import dpr_report
+import pdf_common
+import pdf_report
+
+if not (pdf_common.FONT_DIR.glob("*.ttf") and any(pdf_common.FONT_DIR.glob("*.ttf"))):  # test run without the font files
+    from pathlib import Path
+    pdf_common.find_font = lambda prefix: Path(__file__)
+
+wx = {"past7": 45, "next3": 10, "tmax": 30}
+for lang in ("en", "hi", "bn"):
+    crop_list = [next(c for c in crops if (c["crop"], c["season"]) == k) for k in (("tomato", "rabi"), ("potato", "rabi"), ("mustard", "rabi"))]
+    for n in (1, 3):
+        form = dict(farmer="T", village="V", block="B", mobile="9", plot="1", prepared_by="P", shg="S", state="Jharkhand",
+                    district=region["district"], region=region, irrigation="rainfed", test_date=today, scan_id="X",
+                    soil=soil, ratings=ratings, texture="", ph=4.8, land_ha=1 * E.ACRE_HA, land_area=1.0, land_unit="acre",
+                    approach="partial", photo=None, today=today,
+                    crops=[dict(crop=c, season="rabi", area_ha=E.ACRE_HA / n, area=1.0 / n, unit="acre") for c in crop_list[:n]])
+        rep = E.assemble_report(form)
+        rep["wx"] = wx
+        out = pdf_report.build_pdf(rep, lang)
+        assert out.startswith(b"%PDF")
+    for e in rep["entries"]:
+        d = dpr.build(rep, e, e["crop"], dpr.default_sow_date(e["crop"]["crop"], "rabi", today), wx=wx)
+        assert dpr_report.build_dpr_pdf(rep, d, e["crop"], lang).startswith(b"%PDF")
+print("PDF builders ran for en / hi / bn")

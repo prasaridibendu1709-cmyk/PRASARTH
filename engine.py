@@ -261,7 +261,7 @@ def _organic_plan(crop, target, fym_kg, ha, acid_zone, stages):
 
 
 def recommend(crop: dict, ratings: dict, area: float, unit: str, approach: str,
-              acid_zone: bool = False, ph: float | None = None) -> dict:
+              acid_zone: bool = False, ph: float | None = None, with_lime: bool = True) -> dict:
     """Full nutrient plan for the land. Returns stages, totals, coverage and cost."""
     if approach not in APPROACHES:
         raise ValueError(approach)
@@ -304,8 +304,8 @@ def recommend(crop: dict, ratings: dict, area: float, unit: str, approach: str,
 
     # liming
     lime_kg = 0.0
-    if ph is not None and ph < PH_ACID:
-        lime_kg = (LIME_KG_HA[1] if ph < 5.0 else LIME_KG_HA[0]) * ha
+    if with_lime:
+        lime_kg = lime_plan(ph, ha)
         _add(stages, 0, "lime", lime_kg)
 
     totals: dict[str, float] = {}
@@ -379,29 +379,24 @@ def weather_keys(rain_past7: float, rain_next3: float, tmax_next3: float) -> lis
     return out
 
 
-def advice_items(ratings: dict, crop: dict, approach: str, zone: str, irrigation: str,
-                 ph: float | None, plan: dict) -> list[tuple[str, dict]]:
+def lime_plan(ph: float | None, land_ha: float) -> float:
+    """Lime (kg) for the whole tested land, applied once (not once per crop)."""
+    if ph is None or ph >= PH_ACID:
+        return 0.0
+    return (LIME_KG_HA[1] if ph < 5.0 else LIME_KG_HA[0]) * land_ha
+
+
+def soil_advice_items(ratings: dict, zone: str, ph: float | None, land_ha: float) -> list[tuple[str, dict]]:
+    """Advice that belongs to the soil test / place (shown once, however many crops)."""
     items: list[tuple[str, dict]] = []
     for nut in ("n", "p", "k"):
         items.append(("adj", {"nutrient": nut, "rating": ratings[nut]}))
     items.append(("oc_low" if ratings["oc"] == "low" else "oc_ok", {}))
     if ratings.get("cec") == "low":
         items.append(("cec_low", {}))
-    items.append((f"note_{approach}", {
-        "pct_n": round(plan["coverage"]["n"]) if plan.get("coverage") else 0,
-        "pct_p": round(plan["coverage"]["p"]) if plan.get("coverage") else 0,
-        "pct_k": round(plan["coverage"]["k"]) if plan.get("coverage") else 0,
-    }))
-    if approach in ("partial", "organic", "natural"):
-        items.append(("biofert_legume" if crop["category"] == "pulse" else "biofert_other", {}))
-    if approach == "organic" and plan["totals"].get("oilcake"):
-        items.append(("mix_cake", {}))
-    if approach == "organic" and plan.get("coverage") and plan["coverage"]["n"] < 70:
-        items.append(("org_gap", {}))
     kind = classify_ph(ph)
     if kind == "acid":
-        ha = plan["area_ha"]
-        lo, hi = LIME_KG_HA[0] * ha, LIME_KG_HA[1] * ha
+        lo, hi = LIME_KG_HA[0] * land_ha, LIME_KG_HA[1] * land_ha
         items.append(("ph_acid", {"ph": f"{ph:g}", "lo": f"{lo:.0f}", "hi": f"{hi:.0f}"}))
     elif kind == "ok":
         items.append(("ph_ok", {"ph": f"{ph:g}"}))
@@ -411,6 +406,24 @@ def advice_items(ratings: dict, crop: dict, approach: str, zone: str, irrigation
         if flag == "acid" and kind is not None:
             continue  # pH was measured; the specific pH advice above replaces the general line
         items.append((f"zone_{flag}", {}))
+    return items
+
+
+def crop_advice_items(crop: dict, approach: str, irrigation: str, ratings: dict, plan: dict) -> list[tuple[str, dict]]:
+    """Advice that belongs to one crop plan."""
+    items: list[tuple[str, dict]] = []
+    cov = plan.get("coverage")
+    items.append((f"note_{approach}", {
+        "pct_n": round(cov["n"]) if cov else 0,
+        "pct_p": round(cov["p"]) if cov else 0,
+        "pct_k": round(cov["k"]) if cov else 0,
+    }))
+    if approach in ("partial", "organic", "natural"):
+        items.append(("biofert_legume" if crop["category"] == "pulse" else "biofert_other", {}))
+    if approach == "organic" and plan["totals"].get("oilcake"):
+        items.append(("mix_cake", {}))
+    if approach == "organic" and cov and cov["n"] < 70:
+        items.append(("org_gap", {}))
     items.append(("rainfed" if irrigation == "rainfed" else "irrigated", {}))
     items.append(("crop", {}))
     if approach in ("inorganic", "partial"):
@@ -424,6 +437,41 @@ def advice_items(ratings: dict, crop: dict, approach: str, zone: str, irrigation
     if plan["sprays"]:
         items.append(("spray_tip", {}))
     return items
+
+
+def advice_items(ratings: dict, crop: dict, approach: str, zone: str, irrigation: str,
+                 ph: float | None, plan: dict) -> list[tuple[str, dict]]:
+    """Soil + crop advice together (single-crop convenience)."""
+    return (soil_advice_items(ratings, zone, ph, plan["area_ha"])
+            + crop_advice_items(crop, approach, irrigation, ratings, plan))
+
+
+# ------------------------------------------------------------ multi-crop ----
+def overbooked_seasons(entries: list[tuple[str, float]], land_ha: float) -> list[str]:
+    """entries = [(season, area_ha), ...]. Seasons where crops together use more than the tested land."""
+    per: dict[str, float] = {}
+    for season, ha in entries:
+        per[season] = per.get(season, 0.0) + ha
+    return [s for s in SEASON_ORDER if per.get(s, 0.0) > land_ha * 1.001]
+
+
+def combine_plans(plans: list[dict], lime_kg: float) -> tuple[dict, float]:
+    """Whole-farm shopping list (sum of all crop plans + lime once) and its approximate cost."""
+    totals: dict[str, float] = {}
+    for p in plans:
+        for k, q in p["all_totals"].items():
+            totals[k] = totals.get(k, 0.0) + q
+    if lime_kg > 0:
+        totals["lime"] = totals.get("lime", 0.0) + lime_kg
+    cost = sum(PRODUCTS[k]["price"] * q for k, q in totals.items())
+    return totals, cost
+
+
+def new_report_id(now=None) -> str:
+    import datetime as _dt
+    import random
+    now = now or _dt.datetime.now()
+    return f"MS-{now:%y%m%d}-{random.randint(1000, 9999)}"
 
 
 # ----------------------------------------------------------------- formatting --
@@ -451,3 +499,42 @@ def bags_text(key: str, qty: float) -> str:
 
 def fmt_gml(value: float, unit: str) -> str:
     return f"{value:g} {unit}"
+
+
+# ------------------------------------------------------------ report assembly --
+def assemble_report(f: dict) -> dict:
+    """Build the full report from the form values `f` (one soil test, one or more crops).
+
+    f keys: farmer, village, block, mobile, plot, prepared_by, shg, state, district, region (row from
+    regions.csv), irrigation, test_date, scan_id, soil, ratings, texture, ph, land_ha, land_area,
+    land_unit, approach, crops=[{crop, season, area_ha, area, unit}], photo, today.
+    """
+    zone = f["region"]["zone"]
+    ph = f.get("ph")
+    acid_zone = "acid" in ZONES[zone]["flags"] or (ph is not None and ph < PH_ACID)
+    land_ha = f["land_ha"]
+    entries = []
+    for c in f["crops"]:
+        plan = recommend(c["crop"], f["ratings"], c["area_ha"] / HA_PER_UNIT["hectare"], "hectare",
+                         f["approach"], acid_zone=acid_zone, ph=ph, with_lime=False)
+        entries.append({
+            "crop": c["crop"], "season": c["season"], "area": c["area"], "unit": c["unit"],
+            "area_ha": c["area_ha"], "plan": plan,
+            "advice_items": crop_advice_items(c["crop"], f["approach"], f["irrigation"], f["ratings"], plan),
+        })
+    lime_kg = lime_plan(ph, land_ha)
+    totals, cost = combine_plans([e["plan"] for e in entries], lime_kg)
+    return {
+        "report_id": new_report_id(), "farmer": f["farmer"], "village": f["village"], "block": f["block"],
+        "mobile": f["mobile"], "plot": f["plot"], "prepared_by": f["prepared_by"], "shg": f["shg"],
+        "state": f["state"], "district": f["district"], "zone": zone,
+        "lat": f["region"]["lat"], "lon": f["region"]["lon"], "irrigation": f["irrigation"],
+        "test_date": f["test_date"], "scan_id": f["scan_id"], "soil": dict(f["soil"]),
+        "ratings": dict(f["ratings"]), "texture": f["texture"], "ph": ph,
+        "land_ha": land_ha, "land_area": f["land_area"], "land_unit": f["land_unit"],
+        "approach": f["approach"], "entries": entries, "lime_kg": lime_kg,
+        "totals": totals, "cost": cost,
+        "soil_advice": soil_advice_items(f["ratings"], zone, ph, land_ha),
+        "overbooked": overbooked_seasons([(e["season"], e["area_ha"]) for e in entries], land_ha),
+        "photo": f.get("photo"), "today": f["today"],
+    }
