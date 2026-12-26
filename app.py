@@ -53,7 +53,8 @@ CSS = """
 <style>
 .block-container{padding-top:1.2rem;max-width:760px}
 .hero{background:linear-gradient(135deg,#0f5132 0%,#1B7F4B 58%,#8cc56f 100%);color:#fff;padding:18px 20px;border-radius:20px;display:flex;gap:16px;align-items:center;box-shadow:0 6px 18px rgba(15,81,50,.25)}
-.hero img{height:68px;background:#fff;border-radius:14px;padding:6px}
+.hero .herotext{flex:1;min-width:0}
+.hero img{height:60px;max-width:42%;object-fit:contain;margin-left:auto;background:#fff;border-radius:14px;padding:6px}
 .hero h1{margin:0;font-size:1.9rem;line-height:1.1;color:#fff;padding:0}
 .hero .tag{margin:4px 0 0;opacity:.95;font-size:1rem}
 .hero .org{margin:2px 0 0;opacity:.8;font-size:.85rem}
@@ -176,8 +177,8 @@ ui = i18n.UI[lang]
 pn = i18n.PRODUCT_NAMES[lang]
 
 st.markdown(
-    f'<div class="hero">{logo_html()}<div><h1>{ui["app_name"]}</h1>'
-    f'<p class="tag">{ui["app_tag"]}</p><p class="org">{ui["org_line"]}</p></div></div>'
+    f'<div class="hero"><div class="herotext"><h1>{ui["app_name"]}</h1>'
+    f'<p class="tag">{ui["app_tag"]}</p><p class="org">{ui["org_line"]}</p></div>{logo_html()}</div>'
     f'<div class="steps"><div><span>🧪</span>{ui["how1"]}</div><div><span>📝</span>{ui["how2"]}</div>'
     f'<div><span>🖨️</span>{ui["how3"]}</div></div>',
     unsafe_allow_html=True,
