@@ -131,24 +131,41 @@ def compress_photo(raw: bytes) -> io.BytesIO:
 
 
 def header_band(pdf: PDF, title: str, subtitle: str, height: int = 28) -> None:
+    """Dark green band: title on the left, the logo (any shape) on the right."""
     pdf.set_fill_color(*DARK)
     pdf.rect(0, 0, 210, height, style="F")
-    x_text = 12
+    text_w = 186
     if LOGO.exists():
         try:
+            from PIL import Image
+            with Image.open(LOGO) as im:
+                ratio = im.width / im.height
+            lh = height - 10
+            lw = min(lh * ratio, 52)
+            lh = lw / ratio
+            x = 210 - 10 - lw - 3
+            y = (height - lh) / 2
             pdf.set_fill_color(255, 255, 255)
-            pdf.rect(10, 4, 22, 20, style="F")
-            pdf.image(str(LOGO), x=11, y=5, h=18)
-            x_text = 36
+            pdf.rect(x - 2, y - 2, lw + 4, lh + 4, style="F")
+            pdf.image(str(LOGO), x=x, y=y, w=lw, h=lh)
+            text_w = x - 2 - 12 - 4
         except Exception:
-            x_text = 12
-    pdf.set_xy(x_text, 5)
+            text_w = 186
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font("main", size=18)
-    pdf.cell(0, 9, title, new_x=XPos.LEFT, new_y=YPos.NEXT)
-    pdf.set_x(x_text)
-    pdf.set_font("main", size=10)
-    pdf.cell(0, 6, subtitle, new_x=XPos.LEFT, new_y=YPos.NEXT)
+    size = 18
+    while size > 11 and pdf.get_string_width(title) > text_w:
+        size -= 1
+        pdf.set_font("main", size=size)
+    pdf.set_font("main", size=size)
+    pdf.set_xy(12, 6)
+    pdf.cell(text_w, 9, title, new_x=XPos.LEFT, new_y=YPos.NEXT)
+    pdf.set_x(12)
+    sub = 10
+    pdf.set_font("main", size=sub)
+    while sub > 7 and pdf.get_string_width(subtitle) > text_w:
+        sub -= 1
+        pdf.set_font("main", size=sub)
+    pdf.cell(text_w, 6, subtitle, new_x=XPos.LEFT, new_y=YPos.NEXT)
     pdf.set_text_color(30, 30, 30)
     pdf.set_y(height + 3)
 
