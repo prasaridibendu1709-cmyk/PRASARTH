@@ -153,10 +153,10 @@ def header_band(pdf: PDF, title: str, subtitle: str, height: int = 28) -> None:
             text_w = 186
     pdf.set_text_color(255, 255, 255)
     size = 18
+    pdf.set_font("main", size=size)  # a font must be set before measuring text
     while size > 11 and pdf.get_string_width(title) > text_w:
         size -= 1
         pdf.set_font("main", size=size)
-    pdf.set_font("main", size=size)
     pdf.set_xy(12, 6)
     pdf.cell(text_w, 9, title, new_x=XPos.LEFT, new_y=YPos.NEXT)
     pdf.set_x(12)
