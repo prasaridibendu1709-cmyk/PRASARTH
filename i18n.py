@@ -241,6 +241,8 @@ _T2 = {
 _T.update(_T2)
 from i18n_dpr import _D as _T3  # crop plan (DPR) and short-report text
 _T.update(_T3)
+from i18n_v4 import _V4 as _T4  # version 4: location lists, farmer ID, village plan
+_T.update(_T4)
 
 UI = {lang: {k: v[i] for k, v in _T.items()} for i, lang in enumerate(LANGS)}
 

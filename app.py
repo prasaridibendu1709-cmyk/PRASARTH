@@ -19,6 +19,7 @@ import dpr_report
 import engine
 import i18n
 import kbtext
+import location
 import records
 from pdf_report import MissingFontError, build_pdf
 
@@ -172,7 +173,8 @@ def section(n: int, text: str) -> None:
 crops, regions = load_data()
 st.markdown(CSS, unsafe_allow_html=True)
 
-lang = st.radio("Language / भाषा / ভাষা", i18n.LANGS, format_func=i18n.LANG_NAMES.get, horizontal=True)
+lang = st.radio("Language / भाषा / ভাষা", i18n.LANGS, index=i18n.LANGS.index(st.session_state.get("lang_saved", "en")), format_func=i18n.LANG_NAMES.get, horizontal=True)
+st.session_state["lang_saved"] = lang
 ui = i18n.UI[lang]
 pn = i18n.PRODUCT_NAMES[lang]
 
@@ -184,45 +186,16 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# 1. Farmer ----------------------------------------------------------------
+st.page_link("pages/1_Village_Plan.py", label=ui["vp_link"])
+
+# 1. Place -----------------------------------------------------------------
 REG_URL, REG_TOKEN = _secret("SHEET_WEBHOOK_URL"), _secret("SHEET_TOKEN")
 REG_ON = bool(REG_URL and REG_TOKEN)
 
-section(1, ui["s1"])
-with st.container(border=True):
-    farmer = st.text_input(ui["farmer_name"], key="farmer")
-    c1, c2 = st.columns(2)
-    village = c1.text_input(ui["village"], key="village")
-    block = c2.text_input(ui["block"], key="block")
-    mobile = st.text_input(ui["mobile"], key="mobile")
-    with st.expander(ui["more"]):
-        plot = st.text_input(ui["plot"], key="plot")
-        prepared_by = st.text_input(ui["prepared_by"], key="prepared_by")
-        shg = st.text_input(ui["shg"], key="shg")
-    if st.button(ui["hist_btn"]):
-        if not records.digits10(mobile):
-            st.session_state["hist"] = ("need_mobile", [])
-        elif not REG_ON:
-            st.session_state["hist"] = ("off", [])
-        else:
-            ok, rows = records.fetch_history(REG_URL, REG_TOKEN, mobile, plot)
-            st.session_state["hist"] = ("ok" if ok else "fail", rows)
-    hist = st.session_state.get("hist")
-    if hist:
-        status, rows = hist
-        if status == "ok" and rows:
-            st.markdown(f"**{ui['hist_title']}**")
-            st.table([{
-                ui["hist_date"]: r["test_date"], ui["p_n"]: r.get("n_mid", ""), ui["p_p"]: r.get("p_mid", ""),
-                ui["p_k"]: r.get("k_mid", ""), ui["p_oc"]: r.get("oc_mid", ""), ui["crop"]: r.get("crops_summary", ""),
-            } for r in rows])
-        elif status == "ok":
-            st.info(ui["hist_none"])
-        else:
-            st.warning(ui["hist_" + status])
-
-# 2. Place -----------------------------------------------------------------
-section(2, ui["s2"])
+section(1, ui["s2"])
+loc = {"state_code": "", "district_code": "", "block_code": "", "gp_code": "", "village_code": "", "village_key": "",
+       "shg_key": "", "id_prefix": "", "farmer_id": ""}
+gp_name = ""
 with st.container(border=True):
     p1, p2 = st.columns(2)
     state = p1.selectbox(ui["state"], engine.STATES, format_func=lambda s: i18n.STATE_NAMES[lang][s], key="state")
@@ -245,6 +218,136 @@ with st.container(border=True):
         ui["irrigation"], ["rainfed", "irrigated"], format_func=lambda k: ui["irr_" + k], horizontal=True, key="irrigation"
     )
 
+    block = village = ""
+    lgd = location.lgd_district(state, district)
+    loc["state_code"] = location.STATE_ABBR[state]
+    if lgd is None:  # Kolkata and the proposed new districts are not in the government list
+        st.info(ui["loc_fallback"])
+        loc["id_prefix"] = f"{loc['state_code']}-{district[:3].upper()}-OTH"   # ID still works outside the government list
+        block = st.text_input(ui["block_typed"], key="block_typed").strip()
+        village = st.text_input(ui["village_new_name"], key="village_typed").strip()
+    else:
+        st.caption(ui["loc_help"])
+        dcode = lgd[1]
+        loc["district_code"] = dcode
+        show_all = st.checkbox(ui["block_all"], key=f"showall_{state}_{district}")
+        blist = location.blocks(state, dcode, priority_only=not show_all)
+        bmap = {b["code"]: b for b in blist}
+        bcode = st.selectbox(ui["block_pick"], list(bmap), format_func=lambda c: bmap[c]["label"], key=f"blk_{state}_{district}_{show_all}")
+        block = bmap[bcode]["name"]
+        loc["block_code"] = bcode
+        gp_code = None
+        if location.has_gp(state):
+            gl = location.gps(state, bcode)
+            gmap = {g["code"]: g["name"] for g in gl}
+            gp_code = st.selectbox(ui["gp"], list(gmap), format_func=gmap.get, key=f"gp_{state}_{bcode}")
+            gp_name = gmap[gp_code]
+            loc["gp_code"] = gp_code
+        vl = location.villages(state, bcode, gp_code)
+        vmap = {v["key"]: v for v in vl}
+        new_v = st.checkbox(ui["village_new"], key=f"newv_{bcode}_{gp_code}") if vl else True
+        if new_v:
+            village = st.text_input(ui["village_new_name"], key="village_typed").strip()
+            st.caption(ui["village_new_note"])
+        else:
+            vkey = st.selectbox(ui["village_pick"], list(vmap), format_func=lambda k: vmap[k]["label"], key=f"vil_{bcode}_{gp_code}")
+            village = vmap[vkey]["name"]
+            loc["village_code"] = vmap[vkey]["code"]
+            loc["gp_code"] = vmap[vkey]["gp_code"] if location.has_gp(state) else loc["gp_code"]
+            loc["village_key"] = location.full_key(state, vkey)
+            gp_name = vmap[vkey]["gp_name"] if location.has_gp(state) else ""
+        loc["id_prefix"] = location.prefix(state, dcode, bcode)
+
+# 2. Farmer ----------------------------------------------------------------
+section(2, ui["s1"])
+farmer, shg = "", ""
+with st.container(border=True):
+    modes = ["new", "old"] if (REG_ON and loc["village_key"]) else ["new"]
+    mode = st.radio(ui["fm_mode"], modes, format_func=lambda m: ui["fm_" + m], horizontal=True, key="fm_mode") if len(modes) > 1 else "new"
+    known_shgs = []
+    if REG_ON and loc["village_key"]:
+        sk = ("shgs", loc["village_key"])
+        if sk not in st.session_state:
+            st.session_state[sk] = records.shg_names(REG_URL, REG_TOKEN, loc["village_key"])
+        known_shgs = st.session_state[sk]
+    picked_shg = ""
+    if mode == "new":
+        farmer = st.text_input(ui["farmer_name"], key="farmer").strip()
+        if REG_ON:
+            st.caption(ui["fm_issue"])
+            if farmer and loc["village_key"]:
+                ck = ("similar", loc["village_key"], farmer.lower())
+                if ck not in st.session_state:
+                    ok_f, found = records.find_farmers(REG_URL, REG_TOKEN, loc["village_key"], farmer.split()[0][:4])
+                    st.session_state[ck] = location.similar_names(farmer, [f["farmer"] for f in found]) if ok_f else []
+                if st.session_state[ck]:
+                    st.warning(ui["fm_similar"].format(n=", ".join(st.session_state[ck])))
+    else:
+        qn = st.text_input(ui["fm_search"], key="fm_q")
+        if st.button(ui["fm_find"]):
+            ok_f, found = records.find_farmers(REG_URL, REG_TOKEN, loc["village_key"], qn.strip())
+            st.session_state["fm_found"] = (loc["village_key"], found if ok_f else [])
+        got = st.session_state.get("fm_found")
+        found = got[1] if got and got[0] == loc["village_key"] else []
+        typed_id = st.text_input(ui["fm_or_id"], key="fm_id_typed").strip().upper()
+        if typed_id:
+            if not location.id_ok(typed_id):
+                st.error(ui["fm_bad_id"])
+            else:
+                ok_h, hrows = records.fetch_history(REG_URL, REG_TOKEN, typed_id)
+                if ok_h and hrows:
+                    loc["farmer_id"], farmer, picked_shg = typed_id, str(hrows[-1].get("farmer", "")), str(hrows[-1].get("shg", ""))
+                else:
+                    st.warning(ui["hist_none2"])
+        elif found:
+            fmap = {f["farmer_id"]: f for f in found}
+            fid = st.selectbox(ui["fm_pick"], list(fmap), format_func=lambda i: f"{fmap[i]['farmer']} - {i}", key="fm_pick")
+            loc["farmer_id"], farmer, picked_shg = fid, fmap[fid]["farmer"], str(fmap[fid].get("shg", "") or "")
+        elif got:
+            st.info(ui["fm_none"])
+        if loc["farmer_id"]:
+            st.success(f"{ui['fm_selected']}: **{loc['farmer_id']}** - {farmer}")
+            if st.button(ui["hist_btn2"]):
+                ok_h, rows_h = records.fetch_history(REG_URL, REG_TOKEN, loc["farmer_id"])
+                st.session_state["hist"] = ("ok" if ok_h else "fail", rows_h)
+            hist = st.session_state.get("hist")
+            if hist:
+                status, rows_h = hist
+                if status == "ok" and rows_h:
+                    st.markdown(f"**{ui['hist_title']}**")
+                    st.table([{
+                        ui["hist_date"]: r["test_date"], ui["p_n"]: r.get("n_mid", ""), ui["p_p"]: r.get("p_mid", ""),
+                        ui["p_k"]: r.get("k_mid", ""), ui["p_oc"]: r.get("oc_mid", ""), ui["crop"]: r.get("crops_summary", ""),
+                    } for r in rows_h])
+                elif status == "ok":
+                    st.info(ui["hist_none2"])
+                else:
+                    st.warning(ui["hist_fail"])
+    # self-help group (optional)
+    if known_shgs or (REG_ON and loc["village_key"]):
+        NONE, NEW = "__none__", "__new__"
+        opts = [NONE] + known_shgs + [NEW]
+        idx = opts.index(picked_shg) if picked_shg in opts else 0
+        choice = st.selectbox(ui["shg_pick"], opts, index=idx, key=f"shg_pick_{loc['farmer_id'] or 'new'}",
+                              format_func=lambda o: ui["shg_none"] if o == NONE else (ui["shg_new"] if o == NEW else o))
+        if choice == NEW:
+            shg = st.text_input(ui["shg_new_name"], key="shg_new_name").strip()
+            sim = location.similar_names(shg, known_shgs)
+            if sim:
+                st.warning(ui["shg_similar"].format(n=", ".join(sim)))
+        elif choice != NONE:
+            shg = choice
+    else:
+        shg = st.text_input(ui["shg_pick"], key="shg_free").strip()
+    with st.expander(ui["more"]):
+        plot = st.text_input(ui["plot"], key="plot")
+        prepared_by = st.text_input(ui["prepared_by"], key="prepared_by")
+    st.caption(ui["no_phone"])
+    if not REG_ON:
+        st.caption(ui["no_reg_note"])
+    if loc["farmer_id"]:
+        st.caption(ui["id_note"])
+
 # 3. Soil report -----------------------------------------------------------
 section(3, ui["s3"])
 no_test = st.checkbox(ui["no_test"], key="no_test")
@@ -253,6 +356,7 @@ ph, photo_bytes, attach_photo = None, None, False
 if no_test:
     st.info(ui["no_test_info"])
 else:
+    st.caption("🔒 " + ui["photo_privacy"])
     upload = st.file_uploader(ui["upload"], type=["jpg", "jpeg", "png"], key="report_photo")
     photo_bytes = None
     attach_photo = False
@@ -354,7 +458,7 @@ approach = st.radio(
 
 consent = False
 if REG_ON:
-    consent = st.checkbox(ui["consent"], key="consent")
+    consent = st.checkbox(ui["consent2"], key="consent")
 
 # Generate -----------------------------------------------------------------
 if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
@@ -365,7 +469,7 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
         st.error(ui["fill_required"])
     else:
         report = engine.assemble_report({
-            "farmer": farmer.strip(), "village": village.strip(), "block": block.strip(), "mobile": mobile.strip(),
+            "farmer": farmer.strip(), "village": village.strip(), "block": block.strip(),
             "plot": plot.strip(), "prepared_by": prepared_by.strip(), "shg": shg.strip(),
             "state": state, "district": district, "region": region, "irrigation": irrigation,
             "test_date": dt.date.today() if no_test else st.session_state["scan_date"],
@@ -375,16 +479,27 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
             "crops": crop_inputs, "photo": photo_bytes if attach_photo else None, "today": dt.date.today(),
         })
         report["no_test"] = no_test
+        report["gp"] = gp_name
+        report["farmer_id"] = loc["farmer_id"]
         st.session_state["report"] = report
+        st.session_state["loc"] = dict(loc)
         st.session_state["save_status"] = None
         st.session_state["change"] = None
-        if REG_ON and consent and not no_test:
-            mids = {k: sum(v) / 2 for k, v in soil.items()}
-            ok_h, prev = records.fetch_history(REG_URL, REG_TOKEN, mobile, plot) if records.digits10(mobile) else (False, [])
-            if ok_h and prev:
-                st.session_state["change"] = (prev[-1]["test_date"], records.change_since_last(mids, prev))
-            ok, err = records.save_report(REG_URL, REG_TOKEN, report)
+        if REG_ON and consent:
+            if not no_test:
+                mids = {k: sum(v) / 2 for k, v in soil.items()}
+                if loc["farmer_id"]:
+                    ok_h, prev = records.fetch_history(REG_URL, REG_TOKEN, loc["farmer_id"])
+                    prev = [p for p in prev if str(p.get("n_mid", "")) != ""]
+                    if ok_h and prev:
+                        st.session_state["change"] = (prev[-1]["test_date"], records.change_since_last(mids, prev))
+            ok, err, fid = records.save_report(REG_URL, REG_TOKEN, report, loc)
             st.session_state["save_status"] = "ok" if ok else "fail"
+            if ok and fid:
+                report["farmer_id"] = fid
+                st.session_state["loc"]["farmer_id"] = fid
+                st.session_state["pdf_cache"] = {}   # the PDFs must show the new ID
+                st.session_state["dpr_cache"] = {}
 
 # Results ------------------------------------------------------------------
 report = st.session_state.get("report")
@@ -399,6 +514,9 @@ if report:
     k2.metric(ui["land_tested"], f"{report['land_area']:g} {ui['unit_' + report['land_unit']]}")
     k3.metric(ui["total_cost"], f"₹ {report['cost']:,.0f}")
     st.caption(f"{ui['report_id']}: {report['report_id']}")
+    if report.get("farmer_id"):
+        st.success(f"🆔 {ui['farmer_id']}: **{report['farmer_id']}**")
+        st.caption(ui["id_note"])
     if report.get("no_test"):
         st.info(ui["no_test_info"])
 
@@ -408,8 +526,12 @@ if report:
     elif ss == "fail":
         st.warning(ui["save_fail"])
         if st.button(ui["save_retry"]):
-            ok, err = records.save_report(REG_URL, REG_TOKEN, report)
+            ok, err, fid = records.save_report(REG_URL, REG_TOKEN, report, st.session_state.get("loc"))
             st.session_state["save_status"] = "ok" if ok else "fail"
+            if ok and fid:
+                report["farmer_id"] = fid
+                st.session_state["pdf_cache"] = {}
+                st.session_state["dpr_cache"] = {}
             st.rerun()
 
     ch = st.session_state.get("change")
@@ -436,6 +558,7 @@ if report:
         report["wx"] = wx
     else:
         st.caption(ui["wx_fail"])
+    st.caption(ui["wx_credit"])
 
     ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime", "gjm", "jeev",
              "wsf192", "mkp", "kno3", "cano3", "borax", "znso4", "micro", "dap2", "urea2", "jeevs", "panch", "vwash"]

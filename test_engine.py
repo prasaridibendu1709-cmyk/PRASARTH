@@ -220,13 +220,21 @@ print("assemble_report checks passed")
 import json as _json
 import records as R
 assert R.digits10("+91 98765-43210") == "9876543210" and R.digits10("") == ""
-body = R.build_payload(rep, "T0KEN")
+LOC = dict(state_code="JH", district_code="332", block_code="3251", gp_code="1", village_code="2", village_key="JH:1-2",
+           shg_key="", id_prefix="JH-DUM-MAS", farmer_id="")
+body = R.build_payload(rep, "T0KEN", LOC)
 _json.dumps(body)  # must be plain JSON (no dates / objects left over)
 r0 = body["report"]
-assert body["token"] == "T0KEN" and r0["mobile"] == "9876543210" and r0["report_id"] == rep["report_id"]
+assert "mobile" not in r0, "version 4 never sends a phone number"
+assert body["token"] == "T0KEN" and r0["report_id"] == rep["report_id"]
+assert r0["id_prefix"] == "JH-DUM-MAS" and r0["village_key"] == "JH:1-2" and r0["no_test"] == 0
 assert r0["test_date"] == "2026-03-18" and r0["n_rating"] == "low" and r0["district"] == "Dumka"
 assert len(r0["crops"]) == 3 and r0["crops"][1]["area_acre"] == 0.5 and "paddy" in r0["crops_summary"]
 assert r0["land_acre"] == 1.0 and r0["total_cost"] == round(rep["cost"])
+c0 = r0["crops"][0]
+assert c0["status"] == "draft" and c0["year"] >= 2025 and _json.loads(c0["inputs_json"])
+assert "yield_likely_q" in c0 and c0["income_low"] <= c0["income_likely"] <= c0["income_high"], c0
+assert c0["yield_low_q"] <= c0["yield_likely_q"] <= c0["yield_high_q"]
 # history helper
 rows = [{"test_date": "2025-11-02", "n_mid": 250, "p_mid": 20, "k_mid": 150, "oc_mid": 0.6},
         {"test_date": "2026-03-18", "n_mid": 238, "p_mid": 30.6, "k_mid": 177, "oc_mid": 0.91}]

@@ -1,6 +1,22 @@
-# PRASARTH - version 3
+# PRASARTH - version 4
 Soil test -> complete crop nutrition plan, in English / हिन्दी / বাংলা. A PRASARI initiative.
 (The app name is only a suggestion. Change it in `i18n.py`, the `app_name` line.)
+
+## What is new in version 4
+* **Place from the government list.** State -> District -> Block -> Gram Panchayat -> Village are chosen from lists (LGD data in `kb/loc/`). Meghalaya has no Gram Panchayat step. Names show the official spelling plus the everyday one, e.g. "Masaliya (Masalia)". Your 37 working blocks are shown first; tick "Show all blocks" for the rest. If a village is missing, tick "My village is not in the list" and type it. Kolkata and the proposed new districts are not in the government list, so there you type block and village.
+* **Farmer ID, no phone numbers.** Every farmer gets an ID like `JH-DUM-MAS-0001` (state - district - block - number) when the plan is saved. Next time, search the farmer by name in the village, or type the ID. A warning appears if a similar name already exists in the village. No phone number is asked or saved.
+* **SHG is optional.** The list shows the groups already used in that village; or add a new one.
+* **Village crop plan page (staff only).** Open "Village crop plan and map" from the main page. It adds up the saved plans by village, Gram Panchayat, SHG or crop: area (acre / hectare / decimal), expected production, income range, and a buying list. Download as CSV or PDF. It is locked with a `STAFF_PIN` secret.
+* **Map.** Free OpenStreetMap map. Tap a village point to see the crops planned. Villages without a saved point are shown on their district centre and labelled so. Add real points by filling `kb/village_coords.csv` (template: `village_coords_TEMPLATE.csv`) or by typing latitude and longitude in the page.
+* Draft note on the short report, Open-Meteo credit, and a privacy note before uploading a soil report photo.
+
+### Set-up for version 4 (the register must be updated once)
+1. Google Sheet -> **Extensions -> Apps Script**. Replace everything with the new `apps_script/Code.gs`. Put the **same password** in the first line as in your `SHEET_TOKEN` secret. Save.
+2. **Deploy -> Manage deployments -> pencil (Edit) -> Version: New version -> Deploy.** The web app URL stays the same.
+3. Streamlit -> Settings -> Secrets: keep `SHEET_WEBHOOK_URL`, `SHEET_TOKEN`; add `STAFF_PIN = "choose-a-pin"`.
+4. Old rows in the sheet stay. New columns are added by themselves; new tabs `Farmers` and `Coords` appear on first use. Old rows have no place codes, so the village page lists them as "unmapped".
+Numbers on the village page are estimates from draft values (see the note on draft numbers below). Income is shown as a low - likely - high range, never as a promise.
+
 
 ## What is new in version 3
 * **Every crop in every season.** Pick any crop for any season. If the season is unusual for that crop, the app shows a caution (rain, cold, heat, irrigation, variety, or "not a usual season") and lowers the expected yield in the crop plan. The cautions are in `kb/season_fit.csv` and `kbtext.py`; edit them as your team learns.
@@ -17,7 +33,7 @@ Everything in the `kb/` folder (yields, prices, labour days, costs, sowing dates
 ## What was new in version 2.1
 * **Several crops from ONE soil test.** Tell the app how much land the test covers (for example 1 acre), choose 1 to 4 crops, and for each crop its season and share of the land (whole / half / one third / one quarter / type an area). You get a separate plan for every crop, an **"All crops together"** shopping list (lime is counted once), and **one PDF** with a page per crop. If crops in the same season add up to more than the tested land, the app warns (fine for mixed cropping).
 * **Saved reports (optional).** With the consent tick-box, each report is saved in a free Google Sheet (a PRASARI register: tab "Reports" = one row per soil test, tab "Crops" = one row per crop). Every report has an ID (e.g. MS-261115-4821) printed on the PDF. The sheet can feed Power BI.
-* **Earlier tests and change over time.** Enter the farmer's mobile number and tap "Find earlier tests"; the app lists her saved tests, and when you make a new plan it shows the change in N, P, K and organic carbon since the last saved test.
+* **Earlier tests and change over time.** (Version 4: choose "Already registered" and search by name or farmer ID;) the app lists her saved tests, and when you make a new plan it shows the change in N, P, K and organic carbon since the last saved test.
 
 ## What was new in version 2
 * New look: header with the PRASARI logo and app name, 3-step strip, numbered cards, colour chips for Low / Medium / High.
@@ -26,7 +42,7 @@ Everything in the `kb/` folder (yields, prices, labour days, costs, sowing dates
 * **Shopping list** with bags and an approximate cost, plus **When to apply** schedule.
 * **State and district:** West Bengal (23 districts + 4 announced new ones), Jharkhand (24), Meghalaya (12). Each district maps to a farming zone with typical rainfall and soil problems (acidity, drought, salinity, heavy rain...), which drives the advice (liming, split doses, mulching, boron/zinc etc.).
 * **Live weather** for the district (free Open-Meteo): last 7 days and next 3 days of rain. Heavy rain coming -> "do not top-dress or spray now".
-* Optional soil pH, rain-fed / irrigated choice, farmer mobile, plot number, "prepared by" (Didi / CRP) and SHG name, with signature lines in the PDF.
+* Optional soil pH, rain-fed / irrigated choice, plot number, "prepared by" (Didi / CRP) and SHG name, with signature lines in the PDF.
 
 ## Files
 | File | Purpose |
@@ -69,7 +85,7 @@ Without this the app works exactly as before; reports are just not saved. To swi
    `SHEET_WEBHOOK_URL = "paste the /exec URL"`
    `SHEET_TOKEN = "the same password you put in the script"`
 7. Save. A tick-box "The farmer agrees that PRASARI may save her details..." now appears above the **Make my plan** button. Only when it is ticked is anything saved.
-Notes: the sheet holds farmers' names and mobile numbers, so share it only with the people who need it and follow PRASARI's data-protection rules. Anyone who knows both the URL and the password can read or add rows, so keep them private. If you ever change the script, use **Deploy -> Manage deployments -> Edit -> New version**.
+Notes: the sheet holds farmers' names, villages and plan details (no phone numbers from version 4), so share it only with the people who need it and follow PRASARI's data-protection rules. Anyone who knows both the URL and the password can read or add rows, so keep them private. If you ever change the script, use **Deploy -> Manage deployments -> Edit -> New version**.
 
 ## Installing the app on a phone
 It is a web app, so there is nothing to download from the Play Store. Add it to the home screen:

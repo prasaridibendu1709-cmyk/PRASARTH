@@ -514,7 +514,7 @@ def fmt_gml(value: float, unit: str) -> str:
 def assemble_report(f: dict) -> dict:
     """Build the full report from the form values `f` (one soil test, one or more crops).
 
-    f keys: farmer, village, block, mobile, plot, prepared_by, shg, state, district, region (row from
+    f keys: farmer, village, block, plot, prepared_by, shg, state, district, region (row from
     regions.csv), irrigation, test_date, scan_id, soil, ratings, texture, ph, land_ha, land_area,
     land_unit, approach, crops=[{crop, season, area_ha, area, unit}], photo, today.
     """
@@ -535,7 +535,7 @@ def assemble_report(f: dict) -> dict:
     totals, cost = combine_plans([e["plan"] for e in entries], lime_kg)
     return {
         "report_id": new_report_id(), "farmer": f["farmer"], "village": f["village"], "block": f["block"],
-        "mobile": f["mobile"], "plot": f["plot"], "prepared_by": f["prepared_by"], "shg": f["shg"],
+        "mobile": "", "plot": f["plot"], "prepared_by": f["prepared_by"], "shg": f["shg"],
         "state": f["state"], "district": f["district"], "zone": zone,
         "lat": f["region"]["lat"], "lon": f["region"]["lon"], "irrigation": f["irrigation"],
         "test_date": f["test_date"], "scan_id": f["scan_id"], "soil": dict(f["soil"]),

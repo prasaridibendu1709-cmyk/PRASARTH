@@ -152,6 +152,8 @@ def build_pdf(report: dict, lang: str) -> bytes:
     rows = [(ui["farmer_name"], report["farmer"], ui["report_id"], report["report_id"]),
             (ui["village"] + " / " + ui["block"], where, ui["scan_date"], "-" if report.get("no_test") else report["test_date"].strftime("%d-%m-%Y")),
             (ui["state"] + " / " + ui["district"], place, ui["pdf_advice_date"], report["today"].strftime("%d-%m-%Y"))]
+    if report.get("farmer_id"):
+        rows.append((ui["farmer_id"], report["farmer_id"], ui["gp_label"], report.get("gp") or "-"))
     table(pdf, (38, 62, 38, 48), rows, size=9, line_height=5.6)
 
     section(pdf, ui["q_soil"])
@@ -174,6 +176,7 @@ def build_pdf(report: dict, lang: str) -> bytes:
 
     signature_lines(pdf, f"{ui['sign_prepared']}: {report.get('prepared_by') or ''}", ui["sign_farmer"], report.get("shg") or "")
     note(pdf, ui["q_notice"], 8)
+    note(pdf, ui["q_draft"], 8)
 
     if report.get("photo"):
         pdf.add_page()

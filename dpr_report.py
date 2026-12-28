@@ -88,11 +88,14 @@ def build_dpr_pdf(report: dict, d: dict, crop: dict, lang: str) -> bytes:
     where = " / ".join(x for x in (report["village"], report["block"], report["district"]) if x) or "-"
     method = ui["d_method_transplant"] if meta["method"] == "transplant" else ui["d_method_direct"]
     area_txt = f"{g(round(d['acre'], 2))} {ui['unit_acre']}"
-    table(pdf, (38, 62, 38, 48), [
+    head_rows = [
         (ui["d_farmer"], report["farmer"], ui["report_id"], report["report_id"]),
         (ui["village"] + " / " + ui["block"], where, ui["d_crop"], crop_name),
         (ui["d_area"], area_txt, ui["d_method"], method),
-    ], size=9, line_height=5.6)
+    ]
+    if report.get("farmer_id"):
+        head_rows.insert(1, (ui["farmer_id"], report["farmer_id"], ui["gp_label"], report.get("gp") or "-"))
+    table(pdf, (38, 62, 38, 48), head_rows, size=9, line_height=5.6)
     pdf.ln(1)
     note(pdf, ui["d_draft"], 8)
     if d["fit"] != "good":
