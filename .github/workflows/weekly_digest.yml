@@ -1,0 +1,37 @@
+# PRASARTH: sends the Monday message to cadres. Needs two repository secrets: SHEET_WEBHOOK_URL and SHEET_TOKEN.
+name: PRASARTH weekly message
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"     # Monday 07:30 India time (02:00 UTC). GitHub can start a few minutes late.
+    - cron: "0 3 * * 4"     # Thursday 08:30 India time: heavy-rain / pest heads-up only (sends only if there is one)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "monday, urgent or dry (dry = only prints, sends nothing)"
+        default: "dry"
+      start:
+        description: "Skip this many cadres first (use 90 on the next day if you have more than 90)"
+        default: "0"
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas
+      - name: Run
+        env:
+          SHEET_WEBHOOK_URL: ${{ secrets.SHEET_WEBHOOK_URL }}
+          SHEET_TOKEN: ${{ secrets.SHEET_TOKEN }}
+          START: ${{ github.event.inputs.start || '0' }}
+          MODE: ${{ github.event.inputs.mode || (github.event.schedule == '0 3 * * 4' && 'urgent' || 'monday') }}
+        run: |
+          case "$MODE" in
+            dry) python digest.py --dry ;;
+            urgent) python digest.py urgent ;;
+            *) python digest.py ;;
+          esac
