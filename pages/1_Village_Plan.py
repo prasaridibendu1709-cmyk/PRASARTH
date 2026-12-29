@@ -46,6 +46,7 @@ pn = i18n.PRODUCT_NAMES[lang]
 st.title("🗺️ " + ui["vp_title"])
 st.caption(ui["vp_help"])
 st.page_link("app.py", label="⬅️ " + ui["app_name"])
+st.page_link("pages/2_My_Area.py", label=ui["ma_link"])
 
 # ---- lock ----------------------------------------------------------------------------------
 PIN = _secret("STAFF_PIN")
@@ -73,6 +74,8 @@ if st.button(ui["vp_refresh"]) or "vp_rows" not in st.session_state:
     if ok:
         st.session_state["vp_rows"] = vp.enrich(vp.latest_only(raw))
         st.session_state["vp_coords"] = records.fetch_coords(URL, TOKEN)
+        ok_r, reg = records.fetch_register(URL, TOKEN)
+        st.session_state["vp_register"] = reg if ok_r else []
         st.session_state.pop("vp_fail", None)
     else:
         st.session_state["vp_fail"] = True
@@ -135,6 +138,20 @@ k3.metric(ui["vp_k_prod"], f"{t['prod'][1]:,.1f}", help=vp.range_text(t["prod"])
 k4.metric(ui["vp_k_inc"], f"{t['income'][1]:,.0f}", help=vp.range_text(t["income"], money=True))
 st.caption(ui["vp_basis"].format(p=t["plans"], f=t["farmers"]))
 st.warning(ui["vp_est"])
+
+# ---- programme reach (from the farmer register, same place filters) ---------------------------
+register = st.session_state.get("vp_register", [])
+if register:
+    vkeys = {r["vkey"] for r in rows if r["vkey"]}
+    pc = vp.programme_counts(register, vkeys if f_state != vp.UNMAPPED else set())
+    st.subheader("🤝 " + ui["vp_prog"])
+    p1, p2, p3, p4, p5 = st.columns(5)
+    p1.metric(ui["vp_reg_farmers"], pc["farmers"])
+    p2.metric(ui["vp_in_shg"], pc["member"], help=f"{ui['vp_not_shg']}: {pc['none']} | {ui['vp_unk_shg']}: {pc['unknown']}")
+    p3.metric(ui["vp_n_shgs"], pc["shgs"])
+    p4.metric(ui["vp_avg_shg"], f"{pc['per_shg']:.1f}")
+    p5.metric(ui["vp_plots_grp"], t["plots"]["group"], help=f"{ui['vp_plots_ind']}: {t['plots']['individual']}")
+    st.caption(f"{ui['vp_not_shg']}: {pc['none']} | {ui['vp_unk_shg']}: {pc['unknown']}. " + ui["vp_prog_note"])
 
 # ---- totals table --------------------------------------------------------------------------
 groups = vp.aggregate(rows, by)
