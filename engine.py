@@ -26,7 +26,7 @@ HA_PER_UNIT = {"hectare": 1.0, "acre": 0.404686, "decimal": 0.00404686, "bigha":
 ACRE_HA = 0.404686
 
 # ======================== SETTINGS: approach rules ============================
-APPROACHES = ["inorganic", "partial", "organic", "natural"]
+APPROACHES = ["inorganic", "partial", "organic"]
 # Partial organic: chemical NPK = 75% of the soil-adjusted dose, rest from compost/FYM + bio-fertiliser.
 # (ICAR NRM report: 75% NP + biofertiliser matched 100% NP yield in rice trials.)
 PARTIAL_CHEM_SHARE = 0.75
@@ -36,10 +36,6 @@ MAX_ASH_KG_HA = 1000
 ORGANIC_FYM_MULT = 1.5  # complete organic uses more compost/FYM than the crop's base rate
 # Share of oil-cake given at sowing; the rest goes with the later top-dress stages.
 OILCAKE_BASAL_SHARE = 0.6
-# Natural farming package (practice-based, not nutrient-calculated). Follow your NF trainer.  ASSUMPTION
-GJM_KG_PER_ACRE = 200
-JEEV_L_PER_ACRE = 200
-NF_DAYS = [0, 21, 42, 63]
 # Liming (ICAR NRM report: 0.2-0.4 t/ha in furrow for soils below pH 5.5).
 PH_ACID = 5.5
 LIME_KG_HA = (200, 400)  # use the upper end below pH 5.0
@@ -62,8 +58,6 @@ PRODUCTS: dict[str, dict] = {
     "bonem":  dict(unit="kg", bag=50, price=25.0, nut=(2, 20, 0),    avail=(0.5, 0.60, 0)),
     "ash":    dict(unit="kg", bag=None, price=2.0, nut=(0, 1, 5),    avail=(0, 0.60, 0.70)),
     "lime":   dict(unit="kg", bag=50, price=6.0,  nut=(0, 0, 0),     avail=(0, 0, 0)),
-    "gjm":    dict(unit="kg", bag=None, price=0.0, nut=(0, 0, 0),    avail=(0, 0, 0)),
-    "jeev":   dict(unit="L",  bag=None, price=0.0, nut=(0, 0, 0),    avail=(0, 0, 0)),
     # spray products (price per kg or per litre of product)
     "wsf192": dict(unit="kg", bag=None, price=220.0, nut=(0, 0, 0), avail=(0, 0, 0)),
     "mkp":    dict(unit="kg", bag=None, price=260.0, nut=(0, 0, 0), avail=(0, 0, 0)),
@@ -281,10 +275,7 @@ def recommend(crop: dict, ratings: dict, area: float, unit: str, approach: str,
     if approach == "organic":
         fym_kg *= ORGANIC_FYM_MULT
 
-    if approach == "natural":
-        days = NF_DAYS
-    else:
-        days = crop["days"]
+    days = crop["days"]
     stages = [{"days": d, "items": []} for d in days]
 
     supplied: dict | None
@@ -304,12 +295,8 @@ def recommend(crop: dict, ratings: dict, area: float, unit: str, approach: str,
         supplied = {"n": chem["n"] + a_fym[0], "p": chem["p"] + a_fym[1], "k": chem["k"] + a_fym[2]}
     elif approach == "organic":
         supplied = _organic_plan(crop, target, fym_kg, ha, acid_zone, stages)
-    else:  # natural farming
-        acre = area * HA_PER_UNIT[unit] / ACRE_HA
-        _add(stages, 0, "gjm", GJM_KG_PER_ACRE * acre)
-        for i in range(len(stages)):
-            _add(stages, i, "jeev", JEEV_L_PER_ACRE * acre)
-        supplied = None
+    else:
+        raise ValueError(approach)
 
     # liming
     lime_kg = 0.0
@@ -427,7 +414,7 @@ def crop_advice_items(crop: dict, approach: str, irrigation: str, ratings: dict,
         "pct_p": round(cov["p"]) if cov else 0,
         "pct_k": round(cov["k"]) if cov else 0,
     }))
-    if approach in ("partial", "organic", "natural"):
+    if approach in ("partial", "organic"):
         items.append(("biofert_legume" if crop["category"] == "pulse" else "biofert_other", {}))
     if approach == "organic" and plan["totals"].get("oilcake"):
         items.append(("mix_cake", {}))

@@ -323,22 +323,54 @@ with st.container(border=True):
                     st.info(ui["hist_none2"])
                 else:
                     st.warning(ui["hist_fail"])
-    # self-help group (optional)
-    if known_shgs or (REG_ON and loc["village_key"]):
-        NONE, NEW = "__none__", "__new__"
-        opts = [NONE] + known_shgs + [NEW]
-        idx = opts.index(picked_shg) if picked_shg in opts else 0
-        choice = st.selectbox(ui["shg_pick"], opts, index=idx, key=f"shg_pick_{loc['farmer_id'] or 'new'}",
-                              format_func=lambda o: ui["shg_none"] if o == NONE else (ui["shg_new"] if o == NEW else o))
-        if choice == NEW:
-            shg = st.text_input(ui["shg_new_name"], key="shg_new_name").strip()
-            sim = location.similar_names(shg, known_shgs)
-            if sim:
-                st.warning(ui["shg_similar"].format(n=", ".join(sim)))
-        elif choice != NONE:
-            shg = choice
-    else:
-        shg = st.text_input(ui["shg_pick"], key="shg_free").strip()
+    # self-help group (optional) - 3 clear answers: in a group / not in any group / not asked
+    shg_status = "unknown"
+    if REG_ON:
+        stat_opts = ["member", "none", "unknown"]
+        prev = "member" if picked_shg else "unknown"
+        shg_status = st.radio(ui["shg_status"], stat_opts, index=stat_opts.index(prev), horizontal=True,
+                              format_func=lambda o: ui["shgs_" + o], key=f"shg_status_{loc['farmer_id'] or 'new'}")
+    if shg_status == "member" or not REG_ON:
+        if known_shgs or (REG_ON and loc["village_key"]):
+            NEW = "__new__"
+            opts = known_shgs + [NEW]
+            idx = opts.index(picked_shg) if picked_shg in opts else 0
+            choice = st.selectbox(ui["shg_pick"], opts, index=idx, key=f"shg_pick_{loc['farmer_id'] or 'new'}",
+                                  format_func=lambda o: ui["shg_new"] if o == NEW else o)
+            if choice == NEW:
+                shg = st.text_input(ui["shg_new_name"], key="shg_new_name").strip()
+                sim = location.similar_names(shg, known_shgs)
+                if sim:
+                    st.warning(ui["shg_similar"].format(n=", ".join(sim)))
+            else:
+                shg = choice
+        else:
+            shg = st.text_input(ui["shg_pick"], key="shg_free").strip()
+        if REG_ON and not shg:
+            shg_status = "unknown"   # said "member" but gave no name
+    # one farmer, or a group farming one plot together
+    plot_type = "individual"
+    group_ids, group_new, group_total, gmap_names = [], [], 1, {}
+    if REG_ON:
+        plot_type = st.radio(ui["plot_type"], ["individual", "group"], horizontal=True,
+                             format_func=lambda o: ui["pt_" + o], key="plot_type")
+    if plot_type == "group":
+        st.info(ui["grp_lead"])
+        reg_key = ("villfarmers", loc["village_key"])
+        if loc["village_key"] and reg_key not in st.session_state:
+            ok_g, found_g = records.find_farmers(REG_URL, REG_TOKEN, loc["village_key"], "")
+            st.session_state[reg_key] = found_g if ok_g else []
+        pool = [f for f in st.session_state.get(reg_key, []) if f["farmer_id"] != loc["farmer_id"]]
+        gmap = {f["farmer_id"]: f["farmer"] for f in pool}
+        gmap_names = gmap
+        if gmap:
+            group_ids = st.multiselect(ui["grp_pick"], list(gmap), format_func=lambda i: f"{gmap[i]} - {i}", key="grp_pick")
+        raw_new = st.text_area(ui["grp_new"], key="grp_new", height=90, help=ui["grp_new_help"])
+        group_new = [n.strip() for n in raw_new.splitlines() if n.strip()]
+        floor = 1 + len(group_ids) + len(group_new)
+        group_total = int(st.number_input(ui["grp_total"], min_value=max(2, floor), value=max(2, floor), step=1,
+                                          help=ui["grp_total_help"], key=f"grp_total_{floor}"))
+        st.caption(ui["grp_note"])
     with st.expander(ui["more"]):
         plot = st.text_input(ui["plot"], key="plot")
         prepared_by = st.text_input(ui["prepared_by"], key="prepared_by")
@@ -463,6 +495,8 @@ if REG_ON:
 # Generate -----------------------------------------------------------------
 if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
     needed = no_test or all(k in soil for k in ("n", "oc", "k", "p"))
+    if plot_type == "group" and group_total < 2:
+        needed = False
     if not (farmer.strip() and needed and land_ha > 0 and all(c["area_ha"] > 0 for c in crop_inputs)
             and (no_test or st.session_state.get("scan_date"))):
         st.session_state.pop("report", None)
@@ -481,6 +515,10 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
         report["no_test"] = no_test
         report["gp"] = gp_name
         report["farmer_id"] = loc["farmer_id"]
+        group = {"plot_type": plot_type, "member_ids": list(group_ids), "new_members": list(group_new),
+                 "n_members_typed": group_total if plot_type == "group" else 1, "shg_status": shg_status}
+        report["group"] = group
+        st.session_state["member_names"] = ([farmer.strip()] + [gmap_names.get(i, i) for i in group_ids] + group_new) if plot_type == "group" else []
         st.session_state["report"] = report
         st.session_state["loc"] = dict(loc)
         st.session_state["save_status"] = None
@@ -493,11 +531,12 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
                     prev = [p for p in prev if str(p.get("n_mid", "")) != ""]
                     if ok_h and prev:
                         st.session_state["change"] = (prev[-1]["test_date"], records.change_since_last(mids, prev))
-            ok, err, fid = records.save_report(REG_URL, REG_TOKEN, report, loc)
-            st.session_state["save_status"] = "ok" if ok else "fail"
-            if ok and fid:
-                report["farmer_id"] = fid
-                st.session_state["loc"]["farmer_id"] = fid
+            res = records.save_report(REG_URL, REG_TOKEN, report, loc, group)
+            st.session_state["save_status"] = "ok" if res.ok else "fail"
+            st.session_state["member_ids"] = res.member_ids
+            if res.ok and res.farmer_id:
+                report["farmer_id"] = res.farmer_id
+                st.session_state["loc"]["farmer_id"] = res.farmer_id
                 st.session_state["pdf_cache"] = {}   # the PDFs must show the new ID
                 st.session_state["dpr_cache"] = {}
 
@@ -517,6 +556,13 @@ if report:
     if report.get("farmer_id"):
         st.success(f"🆔 {ui['farmer_id']}: **{report['farmer_id']}**")
         st.caption(ui["id_note"])
+    mids = st.session_state.get("member_ids") or []
+    if report.get("group", {}).get("plot_type") == "group" and mids:
+        mnames = st.session_state.get("member_names") or []
+        if len(mnames) != len(mids):
+            mnames = [""] * len(mids)
+        st.markdown(f"**{ui['grp_ids']}**")
+        st.table([{ui["farmer_id"]: i, ui["farmer_name"]: n} for i, n in zip(mids, mnames)])
     if report.get("no_test"):
         st.info(ui["no_test_info"])
 
@@ -526,10 +572,11 @@ if report:
     elif ss == "fail":
         st.warning(ui["save_fail"])
         if st.button(ui["save_retry"]):
-            ok, err, fid = records.save_report(REG_URL, REG_TOKEN, report, st.session_state.get("loc"))
-            st.session_state["save_status"] = "ok" if ok else "fail"
-            if ok and fid:
-                report["farmer_id"] = fid
+            res = records.save_report(REG_URL, REG_TOKEN, report, st.session_state.get("loc"), report.get("group"))
+            st.session_state["save_status"] = "ok" if res.ok else "fail"
+            st.session_state["member_ids"] = res.member_ids
+            if res.ok and res.farmer_id:
+                report["farmer_id"] = res.farmer_id
                 st.session_state["pdf_cache"] = {}
                 st.session_state["dpr_cache"] = {}
             st.rerun()
@@ -560,7 +607,7 @@ if report:
         st.caption(ui["wx_fail"])
     st.caption(ui["wx_credit"])
 
-    ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime", "gjm", "jeev",
+    ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime",
              "wsf192", "mkp", "kno3", "cano3", "borax", "znso4", "micro", "dap2", "urea2", "jeevs", "panch", "vwash"]
 
     def buy_rows(totals):

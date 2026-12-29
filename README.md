@@ -37,8 +37,8 @@ Everything in the `kb/` folder (yields, prices, labour days, costs, sowing dates
 
 ## What was new in version 2
 * New look: header with the PRASARI logo and app name, 3-step strip, numbered cards, colour chips for Low / Medium / High.
-* **Four ways to feed the soil:** Chemical, Partial organic (about 25% less chemical + compost + bio-fertiliser), Complete organic (compost, oil-cake, rock phosphate / bone meal, ash) and Natural farming (Jeevamrit).
-* **Special sprays:** water-soluble 19:19:19, 0:52:34, 13:0:45, calcium nitrate, borax, zinc sulphate, multi-micronutrients, DAP/urea 2% for pulses; for organic and natural farming: Jeevamrit, Panchagavya, Vermiwash. Sprays for a nutrient the soil already has in plenty are left out. Mix quantity is given per 15-litre pump.
+* **Three ways to feed the soil:** Chemical, Partial organic (about 25% less chemical + compost + bio-fertiliser) and Complete organic (compost, oil-cake, rock phosphate / bone meal, ash). (The Natural farming option was removed in version 5.)
+* **Special sprays:** water-soluble 19:19:19, 0:52:34, 13:0:45, calcium nitrate, borax, zinc sulphate, multi-micronutrients, DAP/urea 2% for pulses; for the complete organic approach: Jeevamrit, Panchagavya, Vermiwash. Sprays for a nutrient the soil already has in plenty are left out. Mix quantity is given per 15-litre pump.
 * **Shopping list** with bags and an approximate cost, plus **When to apply** schedule.
 * **State and district:** West Bengal (23 districts + 4 announced new ones), Jharkhand (24), Meghalaya (12). Each district maps to a farming zone with typical rainfall and soil problems (acidity, drought, salinity, heavy rain...), which drives the advice (liming, split doses, mulching, boron/zinc etc.).
 * **Live weather** for the district (free Open-Meteo): last 7 days and next 3 days of rain. Heavy rain coming -> "do not top-dress or spray now".
@@ -86,6 +86,26 @@ Without this the app works exactly as before; reports are just not saved. To swi
    `SHEET_TOKEN = "the same password you put in the script"`
 7. Save. A tick-box "The farmer agrees that PRASARI may save her details..." now appears above the **Make my plan** button. Only when it is ticked is anything saved.
 Notes: the sheet holds farmers' names, villages and plan details (no phone numbers from version 4), so share it only with the people who need it and follow PRASARI's data-protection rules. Anyone who knows both the URL and the password can read or add rows, so keep them private. If you ever change the script, use **Deploy -> Manage deployments -> Edit -> New version**.
+
+## Version 5 - what is new (group plots, SHG counts, My Area, Monday message)
+* **Natural farming option removed.** Three approaches remain: Chemical, Partial organic, Complete organic.
+* **Group plots.** Choose "A group farming together": the farmer named is the lead; tick members already registered in the village and type new names (one per line) - each new member gets a farmer ID when you save, no phone number. The plot is counted **once** (area, production, income); income per member = total / members. A farmer can be in a group plot and also have his or her own plot, and is counted once as a farmer.
+* **SHG status.** Three answers: in an SHG (pick or add the group) / not in any group / not asked. "Not asked" is never counted as "not in a group".
+* **Village page: programme reach.** Farmers registered, how many are in SHGs, how many SHGs, farmers per SHG, group plots. An SHG is counted once per village (same name in two villages = two SHGs).
+* **My area page** (sidebar). Cadres sign in with a 6-digit code sent to their own e-mail (any mailbox, Gmail not needed). They see jobs of the week **batched** by village and crop ("Tomato, Bhalki: 6 farmers, Wed-Fri"), tick farmers done, record the real sowing date, harvest and the season-end record. Dates are counted from the real sowing date once recorded; until then from the planned date and marked "~".
+* **Monday message.** Warm, short, in the cadre's language (English / Hindi / Bengali), with a wish for a festival or special day of their state (`kb/greetings.csv`, 2027). Each festival is wished on one Monday only. Staff can add cadres and choose their Gram Panchayats on the My area page (PIN). Community cadres get no e-mail.
+* **Files:** `alerts.py`, `greetings.py`, `weather.py`, `digest.py`, `pages/2_My_Area.py`, `i18n_v5.py`, `kb/greetings.csv`, `.github/workflows/weekly_digest.yml`, new `apps_script/Code.gs` (version 5), tests `test_alerts.py`.
+### Setting up version 5 (once)
+1. **Apps Script:** open the register Sheet -> Extensions -> Apps Script -> replace all code with the new `Code.gs`, put YOUR password in `const TOKEN = '...'` (same as `SHEET_TOKEN`), Save. Run any function once if asked and **Allow** the new permissions (sending e-mail). Then **Deploy -> Manage deployments -> pencil -> Version: New version -> Deploy**. The /exec link stays the same.
+2. **Streamlit secrets:** nothing new (`SHEET_WEBHOOK_URL`, `SHEET_TOKEN`, `STAFF_PIN`).
+3. **Cadres:** My area -> staff PIN -> "Cadre list (staff)" -> add e-mail, name, language, Gram Panchayats.
+4. **Monday e-mails:** GitHub -> Settings -> Secrets and variables -> Actions -> add `SHEET_WEBHOOK_URL` and `SHEET_TOKEN`; the file `.github/workflows/weekly_digest.yml` does the rest. Test first: Actions -> "PRASARTH weekly message" -> Run workflow -> mode `dry` (prints the messages, sends nothing).
+### Honest limits of version 5
+* The e-mail comes from the Google account that owns the Apps Script. Free Gmail allows about 100 recipients a day, Google Workspace about 1,500 - check Google's current limits. `MAIL_CAP` and `START` split a large list over two days.
+* Alerts exist only for plans saved with version 5 or later (older plans have no timing stored).
+* Festival dates for 2027 come from official state holiday lists and panchang sites; Eid and Muharram depend on moon sighting. Edit `kb/greetings.csv` any time.
+* Rain is checked for the district centre only (free Open-Meteo, non-commercial terms).
+* Hindi and Bengali text must be read once by a native speaker. All crop numbers are still draft values for expert review.
 
 ## Installing the app on a phone
 It is a web app, so there is nothing to download from the Play Store. Add it to the home screen:

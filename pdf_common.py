@@ -17,7 +17,7 @@ GREEN = (27, 127, 75)
 DARK = (15, 81, 50)
 LIGHT_GREEN = (232, 245, 238)
 RATING_FILL = {"low": (254, 226, 226), "medium": (254, 243, 199), "high": (220, 252, 231)}
-ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime", "gjm", "jeev",
+ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime",
          "wsf192", "mkp", "kno3", "cano3", "borax", "znso4", "micro", "dap2", "urea2", "jeevs", "panch", "vwash"]
 
 

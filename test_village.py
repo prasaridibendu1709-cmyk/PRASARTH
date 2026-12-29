@@ -69,6 +69,28 @@ assert "Paddy" in vpt["popup"] and vpt["lat"] == 24.3
 assert mapview.build_points(rows, {}, cn, ui)[0]["kind"] == "district"
 assert "<script" not in mapview._popup("<script>x</script>", "s", [], ui)
 
+# group plots: one plan, area counted once, members counted as farmers, a member with an own plot is not counted twice
+graw = [row("JH-DUM-MAS-0010", K1, "tomato", "rabi", 1.0, 20, 30000, plot_type="group", n_members=5,
+            member_ids="JH-DUM-MAS-0010;JH-DUM-MAS-0011;JH-DUM-MAS-0012"),
+        row("JH-DUM-MAS-0011", K1, "paddy", "kharif", 0.5, 5, 10000)]          # member 0011 also has his own plot
+grows = vp.enrich(vp.latest_only(graw))
+gt = vp.totals(grows)
+assert abs(gt["area_acre"] - 1.5) < 1e-9, gt                               # group plot area once
+assert gt["farmers"] == 3 + 2, gt["farmers"]                               # 0010, 0011, 0012 + 2 members known only by count
+assert gt["plots"] == {"individual": 1, "group": 1}, gt["plots"]
+assert vp.farmers_of(vp.enrich([row("JH-DUM-MAS-0020", K1, "pea", "rabi", 1, 5, 1000, plot_type="group", n_members=1, member_ids="")])) == 1
+
+# programme counts from the farmer register
+reg = [dict(farmer_id="JH-DUM-MAS-0001", village_key=K1, shg="SHG A", shg_status="member"),
+       dict(farmer_id="JH-DUM-MAS-0002", village_key=K1, shg="shg  a", shg_status="member"),
+       dict(farmer_id="JH-DUM-MAS-0003", village_key=K1, shg="", shg_status="none"),
+       dict(farmer_id="JH-DUM-MAS-0004", village_key=K2, shg="SHG A", shg_status="member"),    # same name, other village = other SHG
+       dict(farmer_id="JH-DUM-MAS-0005", village_key=K2, shg="", shg_status=""),               # old row, no SHG -> unknown
+       dict(farmer_id="JH-DUM-MAS-0001", village_key=K1, shg="SHG A", shg_status="member")]    # duplicate ID is not counted twice
+pc = vp.programme_counts(reg)
+assert pc == {"farmers": 5, "member": 3, "none": 1, "unknown": 1, "shgs": 2, "per_shg": 1.5}, pc
+assert vp.programme_counts(reg, {K1})["farmers"] == 3 and vp.programme_counts(reg, set())["farmers"] == 0
+
 import pdf_common
 from pathlib import Path
 if not any(pdf_common.FONT_DIR.glob("*.ttf")):  # test run without the font files: the stand-in fpdf does not read them

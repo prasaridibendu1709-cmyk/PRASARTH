@@ -61,13 +61,6 @@ rg = E.recommend(gram, ratings, 1, "acre", "organic", acid_zone=True)
 assert rg["coverage"]["n"] >= 99.9, rg["coverage"]
 assert len(rg["stages"]) == 1
 
-# ---- natural farming -------------------------------------------------------------------
-rnf = E.recommend(wheat, ratings, 2, "acre", "natural")
-assert rnf["coverage"] is None
-assert abs(rnf["totals"]["gjm"] - 2 * E.GJM_KG_PER_ACRE) < 1e-6
-assert abs(rnf["totals"]["jeev"] - 2 * E.JEEV_L_PER_ACRE * len(E.NF_DAYS)) < 1e-6
-assert [s["days"] for s in rnf["stages"]] == E.NF_DAYS
-
 # ---- liming ---------------------------------------------------------------------------
 rl = E.recommend(wheat, ratings, 1, "acre", "inorganic", acid_zone=True, ph=4.8)
 assert abs(rl["lime_kg"] - 400 * ha) < 1e-6 and rl["totals"]["lime"] == rl["lime_kg"]
@@ -136,7 +129,7 @@ assert "ph_acid" in keys and "zone_acid" not in keys and "irrigated" in keys
 
 # ---- formatting -------------------------------------------------------------------------
 assert E.fmt_qty("dap", 0) == "-" and E.fmt_qty("dap", 0.034) == "30 g" and E.fmt_qty("dap", 39.6) == "39.6 kg"
-assert E.fmt_qty("urea", 2023) == "2025 kg" and E.fmt_qty("jeev", 200) == "200 L" and E.fmt_qty("jeev", 0.5) == "500 mL"
+assert E.fmt_qty("urea", 2023) == "2025 kg" and E.fmt_qty("jeevs", 200) == "200 L" and E.fmt_qty("jeevs", 0.5) == "500 mL"
 assert E.bags_text("urea", 90) == "2.0" and E.bags_text("fym", 500) == "-"
 
 print("All engine checks passed")
@@ -235,6 +228,18 @@ c0 = r0["crops"][0]
 assert c0["status"] == "draft" and c0["year"] >= 2025 and _json.loads(c0["inputs_json"])
 assert "yield_likely_q" in c0 and c0["income_low"] <= c0["income_likely"] <= c0["income_high"], c0
 assert c0["yield_low_q"] <= c0["yield_likely_q"] <= c0["yield_high_q"]
+# version 5: plan key, timing of key jobs, group plot, SHG status
+assert c0["plan_key"] == f"{rep['report_id']}|{c0['crop']}|{c0['season']}" and c0["plot_type"] == "individual" and c0["n_members"] == 1
+kd = _json.loads(c0["key_das"])
+assert kd["td"] == sorted(kd["td"]) and kd["hs"] <= kd["he"] and isinstance(kd["pests"], list), kd
+assert r0["plot_type"] == "individual" and r0["member_ids"] == [] and r0["n_members"] == 1
+gbody = R.build_payload(rep, "T0KEN", LOC, group={"plot_type": "group", "member_ids": ["JH-DUM-MAS-0002"], "new_members": ["Sita Hembrom", " "],
+                                                   "n_members_typed": 5, "shg_status": "member"})
+g0 = gbody["report"]
+assert g0["plot_type"] == "group" and g0["member_ids"] == ["JH-DUM-MAS-0002"] and g0["new_members"] == ["Sita Hembrom"]
+assert g0["n_members"] == 5 and g0["shg_status"] == "member" and g0["crops"][0]["plot_type"] == "group" and g0["crops"][0]["n_members"] == 5
+assert R.build_payload(rep, "T", LOC, group={"plot_type": "group", "member_ids": ["A"], "new_members": []})["report"]["n_members"] == 2
+_json.dumps(gbody)
 # history helper
 rows = [{"test_date": "2025-11-02", "n_mid": 250, "p_mid": 20, "k_mid": 150, "oc_mid": 0.6},
         {"test_date": "2026-03-18", "n_mid": 238, "p_mid": 30.6, "k_mid": 177, "oc_mid": 0.91}]

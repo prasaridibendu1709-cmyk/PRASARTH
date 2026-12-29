@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from typing import NamedTuple
 import re
 import urllib.parse
 import urllib.request
@@ -23,7 +24,21 @@ def digits10(mobile: str) -> str:
     return re.sub(r"\D", "", mobile or "")[-10:]
 
 
-def _crop_rows(report: dict, loc: dict, wage: float | None = None, sow_dates: dict | None = None) -> list[dict]:
+class SaveResult(NamedTuple):
+    ok: bool
+    error: str
+    farmer_id: str
+    member_ids: list
+
+
+def key_das_of(d: dict) -> dict:
+    """Timing of the jobs that matter, in days after Day 0, so alerts can be dated from the real sowing date."""
+    td = sorted({r["das_from"] for r in d["calendar"] if str(r["op"]).startswith("topdress")})
+    pests = [[p["pest_id"], p["das_from"], p["das_to"]] for p in d["pests"] if p["severity"] == "H"][:3]
+    return {"td": td, "hs": int(d["meta"]["first_harvest_das"]), "he": int(d["meta"]["last_harvest_das"]), "pests": pests}
+
+
+def _crop_rows(report: dict, loc: dict, wage: float | None = None, sow_dates: dict | None = None, group: dict | None = None) -> list[dict]:
     """One row per crop with fertiliser need, estimated yield and income range (draft numbers)."""
     import dpr  # local import: dpr loads the knowledge-base files
     wage = dpr.DEFAULT_WAGE if wage is None else wage
@@ -42,6 +57,8 @@ def _crop_rows(report: dict, loc: dict, wage: float | None = None, sow_dates: di
             "oilcake_kg": round(t.get("oilcake", 0), 1),
             "year": today.year if season != "rabi" or today.month >= 6 else today.year - 1,
             "status": "draft",
+            "plan_key": f"{report['report_id']}|{ckey}|{season}",
+            "plot_type": (group or {}).get("plot_type", "individual"), "n_members": (group or {}).get("n_members", 1),
             "inputs_json": json.dumps({k: round(v, 2) for k, v in t.items() if v and v > 0}, separators=(",", ":")),
         }
         # lime is applied once for the whole land; share it out by area
@@ -59,6 +76,7 @@ def _crop_rows(report: dict, loc: dict, wage: float | None = None, sow_dates: di
                     "income_low": round(sc["low"]["income"]), "income_likely": round(sc["likely"]["income"]),
                     "income_high": round(sc["high"]["income"]),
                     "cost_dpr": round(d["cost"]), "seed_kg": round(d["meta"].get("seed_kg", 0) * d["acre"], 2),
+                    "key_das": json.dumps(key_das_of(d), separators=(",", ":")),
                 })
             except Exception:  # a missing DPR number must never stop the plan from being saved
                 pass
@@ -66,7 +84,8 @@ def _crop_rows(report: dict, loc: dict, wage: float | None = None, sow_dates: di
     return rows
 
 
-def build_payload(report: dict, token: str, loc: dict | None = None, wage: float | None = None) -> dict:
+def build_payload(report: dict, token: str, loc: dict | None = None, wage: float | None = None,
+                  group: dict | None = None) -> dict:
     """Plain-JSON version of a report: one row for the soil test + one row per crop.
 
     `loc` holds the location codes chosen in the form (see location.py): state_code, district_code, block_code,
@@ -77,7 +96,15 @@ def build_payload(report: dict, token: str, loc: dict | None = None, wage: float
     mid = {k: round(sum(v) / 2, 2) for k, v in report["soil"].items()}
     r = report["ratings"]
     acre_per_ha = 1 / engine.ACRE_HA
-    crops = _crop_rows(report, loc, wage)
+    group = dict(group or {})
+    members = [m for m in group.get("member_ids", []) if m]
+    new_members = [m.strip() for m in group.get("new_members", []) if m and m.strip()]
+    is_group = group.get("plot_type") == "group"
+    group["plot_type"] = "group" if is_group else "individual"
+    group["n_members"] = (1 + len(members) + len(new_members)) if is_group else 1
+    if is_group:
+        group["n_members"] = max(group["n_members"], int(group.get("n_members_typed") or 0))
+    crops = _crop_rows(report, loc, wage, group=group)
     row = {
         "report_id": report["report_id"], "saved_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "test_date": report["test_date"].isoformat(), "farmer": report["farmer"],
@@ -94,6 +121,9 @@ def build_payload(report: dict, token: str, loc: dict | None = None, wage: float
         "crops_summary": ", ".join(f"{c['crop']} ({c['season']}, {c['area_acre']} ac)" for c in crops),
         "total_cost": round(report["cost"]),
         "no_test": 1 if report.get("no_test") else 0,
+        "plot_type": group["plot_type"], "n_members": group["n_members"],
+        "member_ids": members if is_group else [], "new_members": new_members if is_group else [],
+        "shg_status": group.get("shg_status", ""),
         "crops": crops,  # one row per crop for the "Crops" tab
     }
     for k in ("state_code", "district_code", "block_code", "gp_code", "village_code", "village_key", "shg_key",
@@ -119,13 +149,13 @@ def _get(url: str, token: str, timeout: int = 15, **params) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def save_report(url: str, token: str, report: dict, loc: dict | None = None) -> tuple[bool, str, str]:
-    """POST the report to the Apps Script. Returns (ok, error message, farmer_id issued or kept)."""
+def save_report(url: str, token: str, report: dict, loc: dict | None = None, group: dict | None = None) -> SaveResult:
+    """POST the report to the Apps Script. Returns SaveResult(ok, error, farmer_id, member_ids)."""
     try:
-        out = _post(url, build_payload(report, token, loc))
-        return bool(out.get("ok")), str(out.get("error", "")), str(out.get("farmer_id", ""))
+        out = _post(url, build_payload(report, token, loc, group=group))
+        return SaveResult(bool(out.get("ok")), str(out.get("error", "")), str(out.get("farmer_id", "")), list(out.get("member_ids", [])))
     except Exception as e:  # offline, wrong URL, wrong token...
-        return False, f"{type(e).__name__}: {str(e)[:200]}", ""
+        return SaveResult(False, f"{type(e).__name__}: {str(e)[:200]}", "", [])
 
 
 def fetch_history(url: str, token: str, farmer_id: str, timeout: int = 10) -> tuple[bool, list[dict]]:
@@ -191,6 +221,73 @@ def save_coord(url: str, token: str, village_key: str, lat: float, lon: float, s
     try:
         out = _post(url, {"token": token, "action": "coord",
                           "coord": {"village_key": village_key, "lat": lat, "lon": lon, "status": "field-verified", "set_by": set_by}})
+        return bool(out.get("ok")), str(out.get("error", ""))
+    except Exception as e:
+        return False, f"{type(e).__name__}: {str(e)[:200]}"
+
+
+def _rows(url, token, action, timeout=30):
+    try:
+        out = _get(url, token, timeout, action=action)
+        return bool(out.get("ok")), out.get("rows", [])
+    except Exception:
+        return False, []
+
+
+def fetch_events(url: str, token: str) -> tuple[bool, list[dict]]:
+    return _rows(url, token, "events")
+
+
+def fetch_register(url: str, token: str) -> tuple[bool, list[dict]]:
+    """The farmer register (IDs, names, village, SHG). Names are for staff pages only."""
+    return _rows(url, token, "farmers")
+
+
+def fetch_cadres(url: str, token: str) -> tuple[bool, list[dict]]:
+    return _rows(url, token, "cadres")
+
+
+def post_event(url: str, token: str, plan_key: str, event: str, detail: str = "", event_date=None, by: str = "",
+               row: dict | None = None) -> tuple[bool, str]:
+    """Record something that happened: sowed / topdress_done / pest_checked / harvested / record_done."""
+    row = row or {}
+    ev = {"plan_key": plan_key, "report_id": plan_key.split("|")[0], "crop": row.get("crop", ""), "season": row.get("season", ""),
+          "farmer_id": row.get("farmer_id", ""), "event": event, "detail": detail, "by": by,
+          "event_date": (event_date or dt.date.today()).isoformat()}
+    try:
+        out = _post(url, {"token": token, "action": "event", "event": ev})
+        return bool(out.get("ok")), str(out.get("error", ""))
+    except Exception as e:
+        return False, f"{type(e).__name__}: {str(e)[:200]}"
+
+
+def save_cadre(url: str, token: str, cadre: dict) -> tuple[bool, str]:
+    try:
+        out = _post(url, {"token": token, "action": "cadre_save", "cadre": cadre})
+        return bool(out.get("ok")), str(out.get("error", ""))
+    except Exception as e:
+        return False, f"{type(e).__name__}: {str(e)[:200]}"
+
+
+def otp_send(url: str, token: str, email: str) -> bool:
+    try:
+        return bool(_post(url, {"token": token, "action": "otp_send", "email": email}).get("ok"))
+    except Exception:
+        return False
+
+
+def otp_verify(url: str, token: str, email: str, code: str) -> tuple[bool, dict | str]:
+    """(True, cadre profile) or (False, reason)."""
+    try:
+        out = _post(url, {"token": token, "action": "otp_verify", "email": email, "code": code})
+        return (True, out["cadre"]) if out.get("ok") else (False, str(out.get("error", "wrong code")))
+    except Exception as e:
+        return False, f"{type(e).__name__}"
+
+
+def send_mail(url: str, token: str, to: str, subject: str, body: str) -> tuple[bool, str]:
+    try:
+        out = _post(url, {"token": token, "action": "mail", "to": to, "subject": subject, "body": body})
         return bool(out.get("ok")), str(out.get("error", ""))
     except Exception as e:
         return False, f"{type(e).__name__}: {str(e)[:200]}"

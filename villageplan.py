@@ -23,7 +23,7 @@ NUM_FIELDS = ("area_acre", "yield_low_q", "yield_likely_q", "yield_high_q", "inc
               "income_high", "cost_dpr", "seed_kg", "lime_kg", "cost", "urea_kg", "dap_kg", "mop_kg", "fym_kg", "oilcake_kg")
 OLD_COLS = {"urea": "urea_kg", "dap": "dap_kg", "mop": "mop_kg", "fym": "fym_kg", "oilcake": "oilcake_kg"}
 DEC_PER_ACRE = 100.0
-ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime", "gjm", "jeev",
+ORDER = ["fym", "urea", "dap", "mop", "oilcake", "rockp", "bonem", "ash", "lime",
          "wsf192", "mkp", "kno3", "cano3", "borax", "znso4", "micro", "dap2", "urea2", "jeevs", "panch", "vwash"]
 
 
@@ -64,6 +64,9 @@ def enrich(rows: list[dict]) -> list[dict]:
         else:
             o.update(place_ok=False, state_name=str(r.get("state") or ""), district="", district_code="", block="",
                      block_code="", gp="", gp_code="", village="", vkey="")
+        o["is_group"] = str(r.get("plot_type") or "").lower() == "group"
+        o["members"] = sorted({m.strip().upper() for m in str(r.get("member_ids") or "").split(";") if m.strip()})
+        o["n_members"] = max(int(num(r.get("n_members")) or 1), len(o["members"]), 1) if o["is_group"] else 1
         o["shg_label"] = str(r.get("shg") or "").strip()
         o["shg_norm"] = norm(r.get("shg"))
         out.append(o)
@@ -117,9 +120,55 @@ def filter_rows(rows: list[dict], state=None, district_code=None, block_code=Non
 
 
 def farmers_of(rows: list[dict]) -> int:
-    """Distinct farmers (rows without an ID count one each, because they cannot be matched)."""
-    ids = {str(r.get("farmer_id")).strip().upper() for r in rows if str(r.get("farmer_id") or "").strip()}
-    return len(ids) + sum(1 for r in rows if not str(r.get("farmer_id") or "").strip())
+    """Distinct farmers. A farmer who is a member of a group plot AND has an own plot is counted once.
+    Rows without an ID count one each (they cannot be matched). Members typed only as a number (no IDs) add n_members-1 each."""
+    ids = set()
+    loose = 0
+    for r in rows:
+        fid = str(r.get("farmer_id") or "").strip().upper()
+        if fid:
+            ids.add(fid)
+        else:
+            loose += 1
+        ids.update(r.get("members", []))
+        if r.get("is_group"):
+            loose += max(r.get("n_members", 1) - 1 - len([m for m in r.get("members", []) if m != fid]), 0)
+    return len(ids) + loose
+
+
+def plot_counts(rows: list[dict]) -> dict:
+    g = sum(1 for r in rows if r.get("is_group"))
+    return {"individual": len(rows) - g, "group": g}
+
+
+def programme_counts(farmers: list[dict], village_keys: set | None = None) -> dict:
+    """Reach numbers from the farmer register (the 'Farmers' tab): total, in SHG, not in SHG, unknown, number of SHGs.
+    An SHG is identified by village + normalised name, so the same name in two villages counts twice.
+    Old rows without shg_status: a named SHG means member, otherwise unknown."""
+    seen = set()
+    tot = member = none = unk = 0
+    shgs = set()
+    for f in farmers:
+        fid = str(f.get("farmer_id") or "").strip().upper()
+        if not fid or fid in seen:
+            continue
+        if village_keys is not None and str(f.get("village_key") or "") not in village_keys:
+            continue
+        seen.add(fid)
+        tot += 1
+        name = norm(f.get("shg"))
+        st = str(f.get("shg_status") or "").lower()
+        if not st:
+            st = "member" if name else "unknown"
+        if st == "member" and name:
+            member += 1
+            shgs.add((str(f.get("village_key") or ""), name))
+        elif st == "none":
+            none += 1
+        else:
+            unk += 1
+    return {"farmers": tot, "member": member, "none": none, "unknown": unk, "shgs": len(shgs),
+            "per_shg": (member / len(shgs)) if shgs else 0.0}
 
 
 def _sum(rows, k):
@@ -135,7 +184,7 @@ def totals(rows: list[dict]) -> dict:
         "area_with_estimate_acre": _sum(with_yield, "area_acre"),
         "prod": [_sum(rows, "yield_low_q"), _sum(rows, "yield_likely_q"), _sum(rows, "yield_high_q")],
         "income": [_sum(rows, "income_low"), _sum(rows, "income_likely"), _sum(rows, "income_high")],
-        "no_estimate": len(rows) - len(with_yield),
+        "no_estimate": len(rows) - len(with_yield), "plots": plot_counts(rows),
     }
 
 

@@ -84,7 +84,6 @@ _T = {
     "ap_inorganic": ("🧪 Chemical (inorganic)", "🧪 रासायनिक (अकार्बनिक)", "🧪 রাসায়নিক (অজৈব)"),
     "ap_partial": ("🌗 Partial organic (integrated)", "🌗 आंशिक जैविक (समन्वित)", "🌗 আংশিক জৈব (সমন্বিত)"),
     "ap_organic": ("🌿 Complete organic", "🌿 पूर्ण जैविक", "🌿 সম্পূর্ণ জৈব"),
-    "ap_natural": ("🐄 Natural farming (Jeevamrit)", "🐄 प्राकृतिक खेती (जीवामृत)", "🐄 প্রাকৃতিক চাষ (জীবামৃত)"),
     "apc_inorganic": (
         "Urea, DAP and potash worked out from your soil test, plus compost. Quick results.",
         "मिट्टी जांच के अनुसार यूरिया, डीएपी, पोटाश और साथ में कम्पोस्ट। तेज असर।",
@@ -99,11 +98,6 @@ _T = {
         "Only compost, oil-cake, rock phosphate and ash. No chemicals. Slower, but the soil gets better every year.",
         "सिर्फ कम्पोस्ट, खली, रॉक फॉस्फेट और राख। कोई रसायन नहीं। असर धीमा, पर मिट्टी हर साल बेहतर।",
         "শুধু কম্পোস্ট, খোল, রক ফসফেট ও ছাই। কোনো রাসায়নিক নয়। ধীরে কাজ করে, কিন্তু প্রতি বছর মাটি ভালো হয়।",
-    ),
-    "apc_natural": (
-        "Home-made Jeevamrit and Ghanjeevamrit from cow dung, urine and jaggery. Lowest cost.",
-        "गोबर, गोमूत्र और गुड़ से घर पर बने जीवामृत और घनजीवामृत। सबसे कम खर्च।",
-        "গোবর, গোমূত্র ও গুড় দিয়ে ঘরে বানানো জীবামৃত ও ঘনজীবামৃত। সবচেয়ে কম খরচ।",
     ),
     "generate": ("Make my plan", "मेरी योजना बनाएं", "আমার পরিকল্পনা বানান"),
     "fill_required": (
@@ -243,6 +237,8 @@ from i18n_dpr import _D as _T3  # crop plan (DPR) and short-report text
 _T.update(_T3)
 from i18n_v4 import _V4 as _T4  # version 4: location lists, farmer ID, village plan
 _T.update(_T4)
+from i18n_v5 import _V5 as _T5  # version 5: group plots, programme counts, My Area, Monday message
+_T.update(_T5)
 
 UI = {lang: {k: v[i] for k, v in _T.items()} for i, lang in enumerate(LANGS)}
 
@@ -279,8 +275,6 @@ _P = {
     "bonem": ("Bone meal", "हड्डी का चूरा", "হাড়ের গুঁড়ো"),
     "ash": ("Wood / plant ash", "लकड़ी / पौधों की राख", "কাঠ / গাছের ছাই"),
     "lime": ("Agricultural lime (in furrow)", "कृषि चूना (कूंड में)", "কৃষি চুন (নালায়)"),
-    "gjm": ("Ghanjeevamrit", "घनजीवामृत", "ঘনজীবামৃত"),
-    "jeev": ("Jeevamrit (liquid, with irrigation)", "जीवामृत (तरल, सिंचाई के साथ)", "জীবামৃত (তরল, সেচের সঙ্গে)"),
     "wsf192": ("19:19:19 water-soluble NPK", "19:19:19 पानी में घुलनशील NPK", "19:19:19 জলে দ্রবণীয় NPK"),
     "mkp": ("0:52:34 (MKP) water-soluble", "0:52:34 (एमकेपी) घुलनशील", "0:52:34 (এমকেপি) দ্রবণীয়"),
     "kno3": ("13:0:45 potassium nitrate", "13:0:45 पोटैशियम नाइट्रेट", "13:0:45 পটাশিয়াম নাইট্রেট"),
@@ -308,7 +302,6 @@ _A = {
     "note_partial": ("This plan uses 25% less chemical fertiliser because compost/FYM and bio-fertiliser supply part of the need. Do not skip the compost.", "इस योजना में रासायनिक उर्वरक 25% कम है क्योंकि कम्पोस्ट/गोबर की खाद और जैव उर्वरक कुछ जरूरत पूरी करते हैं। कम्पोस्ट न छोड़ें।", "এই পরিকল্পনায় রাসায়নিক সার 25% কম, কারণ কম্পোস্ট/গোবর সার ও জৈব সার কিছু চাহিদা মেটায়। কম্পোস্ট বাদ দেবেন না।"),
     "note_organic": ("Compost, oil-cake, rock phosphate / bone meal and ash supply about {pct_n}% of the nitrogen, {pct_p}% of the phosphorus and {pct_k}% of the potash the crop needs. In the first 1-2 years yield can be a little lower while the soil builds up.", "कम्पोस्ट, खली, रॉक फॉस्फेट / हड्डी का चूरा और राख से फसल की लगभग {pct_n}% नाइट्रोजन, {pct_p}% फॉस्फोरस और {pct_k}% पोटाश की जरूरत पूरी होती है। पहले 1-2 साल उपज थोड़ी कम हो सकती है जब तक मिट्टी बनती है।", "কম্পোস্ট, খোল, রক ফসফেট / হাড়ের গুঁড়ো ও ছাই থেকে ফসলের প্রায় {pct_n}% নাইট্রোজেন, {pct_p}% ফসফরাস ও {pct_k}% পটাশের চাহিদা মেটে। প্রথম 1-2 বছর মাটি তৈরি হওয়া পর্যন্ত ফলন একটু কম হতে পারে।"),
     "org_gap": ("Nitrogen is hard to supply fully from organic sources. Grow dhaincha / sunhemp green manure before the crop and a legume (pulse) in rotation to cover the rest.", "जैविक स्रोतों से नाइट्रोजन पूरी तरह देना कठिन है। बाकी के लिए फसल से पहले ढैंचा / सनई की हरी खाद और फेरबदल में दलहन उगाएं।", "জৈব উৎস থেকে নাইট্রোজেন পুরোপুরি দেওয়া কঠিন। বাকিটার জন্য ফসলের আগে ধৈঞ্চা / শনের সবুজ সার এবং পর্যায়ক্রমে ডাল চাষ করুন।"),
-    "note_natural": ("This is a practice-based plan, not calculated from the soil test. Follow your natural-farming trainer's package, keep the soil mulched and add compost.", "यह अभ्यास पर आधारित योजना है, मिट्टी जांच से गणना की हुई नहीं। अपने प्राकृतिक खेती प्रशिक्षक के पैकेज का पालन करें, मिट्टी को मल्च से ढकें और कम्पोस्ट डालें।", "এটি অভ্যাসভিত্তিক পরিকল্পনা, মাটি পরীক্ষা থেকে হিসাব করা নয়। আপনার প্রাকৃতিক চাষের প্রশিক্ষকের প্যাকেজ মেনে চলুন, মাটি মালচ দিয়ে ঢেকে রাখুন ও কম্পোস্ট দিন।"),
     "biofert_legume": ("Treat the seed with Rhizobium and PSB culture (follow the packet) before sowing.", "बुवाई से पहले बीज को राइजोबियम और पीएसबी कल्चर से उपचारित करें (पैकेट के अनुसार)।", "বপনের আগে বীজ রাইজোবিয়াম ও পিএসবি কালচার দিয়ে শোধন করুন (প্যাকেট অনুযায়ী)।"),
     "biofert_other": ("Treat the seed or seedling roots with Azospirillum / Azotobacter and PSB culture (follow the packet).", "बीज या पौध की जड़ों को एजोस्पाइरिलम / एजोटोबैक्टर और पीएसबी कल्चर से उपचारित करें (पैकेट के अनुसार)।", "বীজ বা চারার শিকড় অ্যাজোস্পাইরিলাম / অ্যাজোটোব্যাক্টর ও পিএসবি কালচার দিয়ে শোধন করুন (প্যাকেট অনুযায়ী)।"),
     "mix_cake": ("Mix neem / mustard cake into the soil 10-15 days before sowing or planting so that it can break down.", "नीम / सरसों की खली को बुवाई या रोपाई से 10-15 दिन पहले मिट्टी में मिलाएं ताकि वह सड़ जाए।", "নিম / সরষের খোল বপন বা রোপণের 10-15 দিন আগে মাটিতে মিশিয়ে দিন, যাতে পচে যায়।"),
