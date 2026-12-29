@@ -207,6 +207,13 @@ with tabs[2]:
     st.markdown(f"**{subject}**")
     st.caption(ui["ma_copy"])
     st.code(body, language=None)
+    if cadre.get("email"):
+        if st.button(ui["ma_send_test"]):
+            ok_m, err_m = records.send_mail(URL, TOKEN, cadre["email"], subject, body)
+            if ok_m:
+                st.success(ui["ma_test_sent"])
+            else:
+                st.error(ui["ma_save_fail"] + f" {err_m}")
 
 # ---- cadre list (staff) --------------------------------------------------------------------------
 if staff:
@@ -263,4 +270,7 @@ if staff:
                 ok, err = records.save_cadre(URL, TOKEN, {"email": e_mail, "name": e_name.strip(), "role": role, "lang": c_lang,
                                                            "send_email": "yes" if send else "no", "active": "yes" if active else "no",
                                                            "area_json": json.dumps(st.session_state["ad_area"], separators=(",", ":"))})
-                st.success(ui["ma_saved"]) if ok else st.error(ui["ma_save_fail"] + f" {err}")
+                if ok:
+                    st.success(ui["ma_saved"])
+                else:
+                    st.error(ui["ma_save_fail"] + f" {err}")
