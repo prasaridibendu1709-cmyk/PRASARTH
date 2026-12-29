@@ -82,7 +82,11 @@ def default_sow_date(crop: str, season: str, today: dt.date) -> dt.date:
 
 # ------------------------------------------------------------------ pests ----
 def pest_list(crop: str, season: str) -> list[dict]:
-    rows = load_kb()["pests"].get(base_key(crop, season), [])
+    try:
+        key = base_key(crop, season)
+    except KeyError:          # a crop without day-wise (DPR) data, such as wheat or onion: no pest list, not an error
+        return []
+    rows = load_kb()["pests"].get(key, [])
     return sorted(rows, key=lambda r: (SEV_ORDER[r["severity"]], r["das_from"]))
 
 
