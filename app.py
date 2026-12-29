@@ -187,6 +187,7 @@ st.markdown(
 )
 
 st.page_link("pages/1_Village_Plan.py", label=ui["vp_link"])
+st.page_link("pages/2_My_Area.py", label=ui["ma_link"])
 
 # 1. Place -----------------------------------------------------------------
 REG_URL, REG_TOKEN = _secret("SHEET_WEBHOOK_URL"), _secret("SHEET_TOKEN")

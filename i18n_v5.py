@@ -156,4 +156,6 @@ _V5 = {
 
     "dg_urgent_subject": ("PRASARTH heads-up for this week", "PRASARTH: इस हफ्ते के लिए एक जरूरी सूचना", "PRASARTH: এই সপ্তাহের জন্য একটি জরুরি খবর"),
     "dg_urgent_intro": ("A quick heads-up for the next 3 days in {area}:", "{area} में अगले 3 दिनों के लिए एक छोटी सूचना:", "{area}-এ আগামী 3 দিনের জন্য একটি ছোট খবর:"),
+
+    "ma_link": ("🧑‍🌾 My area - this week's jobs (for cadres)", "🧑‍🌾 मेरा क्षेत्र - इस हफ्ते के काम (कैडर के लिए)", "🧑‍🌾 আমার এলাকা - এই সপ্তাহের কাজ (ক্যাডারদের জন্য)"),
 }
