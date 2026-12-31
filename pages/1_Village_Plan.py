@@ -131,27 +131,18 @@ if not rows:
 
 # ---- headline numbers ----------------------------------------------------------------------
 t = vp.totals(rows)
-k1, k2, k3, k4 = st.columns(4)
+k1, k2, k3 = st.columns(3)
 k1.metric(ui["vp_k_farmers"], f"{t['farmers']}")
-k2.metric(ui["vp_k_area"], f"{t['area_acre']:,.1f}", help=f"{vp.acres(t['area_acre'])['ha']:,.1f} ha | {t['area_acre'] * 100:,.0f} decimal")
-k3.metric(ui["vp_k_prod"], f"{t['prod'][1]:,.1f}", help=vp.range_text(t["prod"]))
-k4.metric(ui["vp_k_inc"], f"{t['income'][1]:,.0f}", help=vp.range_text(t["income"], money=True))
+k2.metric(ui["vp_in_shg2"], f"{t['in_shg']}", help=ui["vp_in_shg2_help"])
+k3.metric(ui["vp_n_shgs"], f"{t['shgs']}")
+k4, k5, k6 = st.columns(3)
+k4.metric(ui["vp_k_area"], f"{t['area_acre']:,.1f}", help=f"{vp.acres(t['area_acre'])['ha']:,.1f} ha | {t['area_acre'] * 100:,.0f} decimal")
+k5.metric(ui["vp_k_prod"], f"{t['prod'][1]:,.1f}", help=vp.range_text(t["prod"]))
+k6.metric(ui["vp_k_inc"], f"{t['income'][1]:,.0f}", help=vp.range_text(t["income"], money=True))
 st.caption(ui["vp_basis"].format(p=t["plans"], f=t["farmers"]))
+if t["no_id"]:
+    st.caption(ui["vp_no_id"].format(n=t["no_id"]))
 st.warning(ui["vp_est"])
-
-# ---- programme reach (from the farmer register, same place filters) ---------------------------
-register = st.session_state.get("vp_register", [])
-if register:
-    vkeys = {r["vkey"] for r in rows if r["vkey"]}
-    pc = vp.programme_counts(register, vkeys if f_state != vp.UNMAPPED else set())
-    st.subheader("🤝 " + ui["vp_prog"])
-    p1, p2, p3, p4, p5 = st.columns(5)
-    p1.metric(ui["vp_reg_farmers"], pc["farmers"])
-    p2.metric(ui["vp_in_shg"], pc["member"], help=f"{ui['vp_not_shg']}: {pc['none']} | {ui['vp_unk_shg']}: {pc['unknown']}")
-    p3.metric(ui["vp_n_shgs"], pc["shgs"])
-    p4.metric(ui["vp_avg_shg"], f"{pc['per_shg']:.1f}")
-    p5.metric(ui["vp_plots_grp"], t["plots"]["group"], help=f"{ui['vp_plots_ind']}: {t['plots']['individual']}")
-    st.caption(f"{ui['vp_not_shg']}: {pc['none']} | {ui['vp_unk_shg']}: {pc['unknown']}. " + ui["vp_prog_note"])
 
 # ---- totals table --------------------------------------------------------------------------
 groups = vp.aggregate(rows, by)

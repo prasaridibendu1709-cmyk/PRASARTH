@@ -62,8 +62,10 @@ if not cadre:
     email = st.text_input(ui["ma_email"], key="ma_email").strip().lower()
     c1, c2 = st.columns(2)
     if c1.button(ui["ma_send"]) and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email or ""):
-        records.otp_send(URL, TOKEN, email)
-        st.session_state["ma_sent"] = email
+        st.session_state["ma_sent"] = email if records.otp_send(URL, TOKEN, email) else None
+        st.session_state["ma_send_failed"] = not st.session_state["ma_sent"]
+    if st.session_state.get("ma_send_failed") and not st.session_state.get("ma_sent"):
+        st.error(ui["ma_send_fail"])
     if st.session_state.get("ma_sent") == email and email:
         st.success(ui["ma_sent"])
         code = st.text_input(ui["ma_code"], max_chars=6, key="ma_code").strip()
