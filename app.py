@@ -324,12 +324,12 @@ with st.container(border=True):
                     st.info(ui["hist_none2"])
                 else:
                     st.warning(ui["hist_fail"])
-    # self-help group (optional) - 3 clear answers: in a group / not in any group / not asked
+    # self-help group: two clear answers, no pre-selected default
     shg_status = "unknown"
+    shg = ""
     if REG_ON:
-        stat_opts = ["member", "none", "unknown"]
-        prev = "member" if picked_shg else "unknown"
-        shg_status = st.radio(ui["shg_status"], stat_opts, index=stat_opts.index(prev), horizontal=True,
+        stat_opts = ["member", "none"]
+        shg_status = st.radio(ui["shg_status"], stat_opts, index=(0 if picked_shg else None), horizontal=True,
                               format_func=lambda o: ui["shgs_" + o], key=f"shg_status_{loc['farmer_id'] or 'new'}")
     if shg_status == "member" or not REG_ON:
         if known_shgs or (REG_ON and loc["village_key"]):
@@ -347,31 +347,16 @@ with st.container(border=True):
                 shg = choice
         else:
             shg = st.text_input(ui["shg_pick"], key="shg_free").strip()
-        if REG_ON and not shg:
-            shg_status = "unknown"   # said "member" but gave no name
-    # one farmer, or a group farming one plot together
+    # one farmer, or a group farming one plot together (asked only when the farmer is in an SHG)
     plot_type = "individual"
     group_ids, group_new, group_total, gmap_names = [], [], 1, {}
-    if REG_ON:
+    if REG_ON and shg_status == "member":
         plot_type = st.radio(ui["plot_type"], ["individual", "group"], horizontal=True,
                              format_func=lambda o: ui["pt_" + o], key="plot_type")
     if plot_type == "group":
-        st.info(ui["grp_lead"])
-        reg_key = ("villfarmers", loc["village_key"])
-        if loc["village_key"] and reg_key not in st.session_state:
-            ok_g, found_g = records.find_farmers(REG_URL, REG_TOKEN, loc["village_key"], "")
-            st.session_state[reg_key] = found_g if ok_g else []
-        pool = [f for f in st.session_state.get(reg_key, []) if f["farmer_id"] != loc["farmer_id"]]
-        gmap = {f["farmer_id"]: f["farmer"] for f in pool}
-        gmap_names = gmap
-        if gmap:
-            group_ids = st.multiselect(ui["grp_pick"], list(gmap), format_func=lambda i: f"{gmap[i]} - {i}", key="grp_pick")
-        raw_new = st.text_area(ui["grp_new"], key="grp_new", height=90, help=ui["grp_new_help"])
-        group_new = [n.strip() for n in raw_new.splitlines() if n.strip()]
-        floor = 1 + len(group_ids) + len(group_new)
-        group_total = int(st.number_input(ui["grp_total"], min_value=max(2, floor), value=max(2, floor), step=1,
-                                          help=ui["grp_total_help"], key=f"grp_total_{floor}"))
-        st.caption(ui["grp_note"])
+        st.info(ui["grp_lead2"])
+        group_total = int(st.number_input(ui["grp_total2"], min_value=2, value=2, step=1, key="grp_total2"))
+        st.caption(ui["grp_note2"])
     with st.expander(ui["more"]):
         plot = st.text_input(ui["plot"], key="plot")
         prepared_by = st.text_input(ui["prepared_by"], key="prepared_by")
@@ -498,10 +483,16 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
     needed = no_test or all(k in soil for k in ("n", "oc", "k", "p"))
     if plot_type == "group" and group_total < 2:
         needed = False
+    if REG_ON and (shg_status not in ("member", "none") or (shg_status == "member" and not shg.strip())):
+        needed = False
     if not (farmer.strip() and needed and land_ha > 0 and all(c["area_ha"] > 0 for c in crop_inputs)
             and (no_test or st.session_state.get("scan_date"))):
         st.session_state.pop("report", None)
         st.error(ui["fill_required"])
+        if REG_ON and shg_status not in ("member", "none"):
+            st.error(ui["fill_shg"])
+        elif REG_ON and shg_status == "member" and not shg.strip():
+            st.error(ui["fill_shg_name"])
     else:
         report = engine.assemble_report({
             "farmer": farmer.strip(), "village": village.strip(), "block": block.strip(),
@@ -723,8 +714,12 @@ if report:
         meta = dpr.load_kb()["crop"][dpr.base_key(ckey, sk)]
         with st.container(border=True):
             st.markdown(f"**{e['crop']['names'][lang]} - {ui['season_' + sk].split(' (')[0]}**")
-            sow = st.date_input(ui["dpr_sow"], value=dpr.default_sow_date(ckey, sk, report["today"]),
-                                format="DD/MM/YYYY", key=f"dpr_sow_{report['report_id']}_{idx}")
+            d_min, d_max = report["today"] - dt.timedelta(days=60), report["today"] + dt.timedelta(days=365)
+            d_def = min(max(dpr.default_sow_date(ckey, sk, report["today"]), d_min), d_max)
+            sow = st.date_input(ui["dpr_sow"], value=d_def, min_value=d_min, max_value=d_max,
+                                format="DD/MM/YYYY", key=f"dpr_sow_{report['report_id']}_{idx}", help=ui["dpr_sow_help"])
+            if sow < report["today"]:
+                st.warning(ui["dpr_sow_past"])
             with st.expander(ui["dpr_prices"]):
                 p1, p2, p3 = st.columns(3)
                 prices = {

@@ -35,6 +35,17 @@ _V5 = {
     "shgs_unknown": ("Not asked / don't know", "पूछा नहीं / पता नहीं", "জিজ্ঞাসা করা হয়নি / জানি না"),
 
     # ---- village page: programme reach ----
+    "vp_in_shg2": ("Of these, in SHGs", "इनमें से SHG में", "এদের মধ্যে SHG-তে"),
+    "vp_in_shg2_help": ("Farmers whose plan names an SHG, plus group members counted by number.", "वे किसान जिनकी योजना में SHG का नाम है, और गिनती से जोड़े गए समूह सदस्य।", "যাঁদের পরিকল্পনায় SHG-র নাম আছে, এবং সংখ্যা দিয়ে গোনা দলের সদস্য।"),
+    "vp_no_id": ("{n} plan(s) have no farmer ID and are not counted as farmers. Please check the Crops tab of the register.", "{n} योजना में किसान ID नहीं है, इसलिए किसान में नहीं गिनी गई। रजिस्टर का Crops टैब देखें।", "{n}টি পরিকল্পনায় কৃষক ID নেই, তাই কৃষক হিসেবে গোনা হয়নি। রেজিস্টারের Crops ট্যাব দেখুন।"),
+    "grp_lead2": ("This farmer is the lead of the group and gets the farmer ID. The other members are only counted by number.", "यह किसान समूह का मुखिया है और इसी को किसान ID मिलेगी। बाकी सदस्य सिर्फ़ संख्या में गिने जाएंगे।", "এই কৃষক দলের প্রধান, তাঁকেই কৃষক ID দেওয়া হবে। বাকি সদস্যদের শুধু সংখ্যায় গোনা হবে।"),
+    "grp_total2": ("How many farmers are in this group (including the lead farmer)?", "इस समूह में कुल कितने किसान हैं (मुखिया समेत)?", "এই দলে মোট কতজন কৃষক (প্রধান সহ)?"),
+    "grp_note2": ("The plot area is counted once for the whole group. Names of the other members are not needed.", "पूरे समूह का रकबा एक बार ही गिना जाएगा। बाकी सदस्यों के नाम ज़रूरी नहीं।", "পুরো দলের জমি একবারই গোনা হবে। বাকি সদস্যদের নাম লাগবে না।"),
+    "fill_shg": ("Please answer: is the farmer in an SHG - Yes or No?", "कृपया बताएं: क्या किसान एसएचजी में है - हां या नहीं?", "অনুগ্রহ করে জানান: কৃষক কি এসএইচজি-তে আছেন - হ্যাঁ, না কি না?"),
+    "fill_shg_name": ("Please choose or write the SHG name.", "कृपया एसएचजी का नाम चुनें या लिखें।", "অনুগ্রহ করে এসএইচজি-র নাম বেছে নিন বা লিখুন।"),
+    "dpr_sow_help": ("Allowed: from 60 days ago to 1 year ahead.", "अनुमत: 60 दिन पहले से 1 साल आगे तक।", "অনুমতি: ৬০ দিন আগে থেকে ১ বছর পর্যন্ত।"),
+    "dpr_sow_past": ("This date has already passed. Use it only if the crop is really sown on that date. Reminders to the field team work best with the real or planned sowing date.", "यह तारीख बीत चुकी है। इसे तभी रखें जब फसल सच में उसी दिन बोई गई हो। फील्ड टीम की याद-दिलाने वाले संदेश असली या योजना की बुवाई तारीख पर सबसे अच्छे चलते हैं।", "এই তারিখ পেরিয়ে গেছে। ফসল সত্যিই ওই দিন বোনা হলে তবেই রাখুন। ফিল্ড টিমের অনুস্মারক আসল বা পরিকল্পিত বপনের তারিখে সবচেয়ে ভালো কাজ করে।"),
+    "ma_send_fail": ("Could not send the code. Check the e-mail address or try again in a minute.", "कोड नहीं भेज सके। ई-मेल देखें या एक मिनट बाद फिर कोशिश करें।", "কোড পাঠানো গেল না। ই-মেল দেখুন বা এক মিনিট পরে আবার চেষ্টা করুন।"),
     "vp_prog": ("Programme reach", "कार्यक्रम की पहुंच", "কর্মসূচির পৌঁছ"),
     "vp_reg_farmers": ("Farmers registered", "दर्ज किसान", "নথিভুক্ত কৃষক"),
     "vp_in_shg": ("In an SHG", "एसएचजी में", "এসএইচজি-তে"),

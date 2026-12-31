@@ -119,21 +119,53 @@ def filter_rows(rows: list[dict], state=None, district_code=None, block_code=Non
     return out
 
 
+def _group_extra(rows: list[dict]) -> dict:
+    """Group members typed only as a head-count (no IDs). One count per lead farmer (the biggest group he or she
+    leads), so a group with two crops is not counted twice. A row without a lead ID is keyed by its report."""
+    extra: dict[str, int] = {}
+    for r in rows:
+        if not r.get("is_group"):
+            continue
+        fid = str(r.get("farmer_id") or "").strip().upper()
+        n = max(r.get("n_members", 1) - 1 - len([m for m in r.get("members", []) if m != fid]), 0)
+        key = fid or ("R:" + str(r.get("report_id") or id(r)))
+        extra[key] = max(extra.get(key, 0), n)
+    return extra
+
+
 def farmers_of(rows: list[dict]) -> int:
-    """Distinct farmers. A farmer who is a member of a group plot AND has an own plot is counted once.
-    Rows without an ID count one each (they cannot be matched). Members typed only as a number (no IDs) add n_members-1 each."""
+    """People: distinct farmer IDs (a group member who also has an own plot counts once) plus group members typed
+    only as a number. Plans WITHOUT a farmer ID are not counted as farmers (see no_id_plans)."""
     ids = set()
-    loose = 0
     for r in rows:
         fid = str(r.get("farmer_id") or "").strip().upper()
         if fid:
             ids.add(fid)
-        else:
-            loose += 1
         ids.update(r.get("members", []))
-        if r.get("is_group"):
-            loose += max(r.get("n_members", 1) - 1 - len([m for m in r.get("members", []) if m != fid]), 0)
-    return len(ids) + loose
+    return len(ids) + sum(_group_extra(rows).values())
+
+
+def no_id_plans(rows: list[dict]) -> int:
+    return sum(1 for r in rows if not str(r.get("farmer_id") or "").strip())
+
+
+def shg_counts(rows: list[dict]) -> dict:
+    """From the plans shown: farmers who are in an SHG, and how many different SHGs (village + name).
+    A plan that names an SHG means the farmer said 'yes, in an SHG'. Group members counted by number are in the
+    same SHG as their lead farmer (the form only asks about groups when the answer is yes)."""
+    ids = set()
+    shgs = set()
+    shg_rows = []
+    for r in rows:
+        if not r.get("shg_norm"):
+            continue
+        shg_rows.append(r)
+        shgs.add((r.get("vkey") or "", r["shg_norm"]))
+        fid = str(r.get("farmer_id") or "").strip().upper()
+        if fid:
+            ids.add(fid)
+        ids.update(r.get("members", []))
+    return {"in_shg": len(ids) + sum(_group_extra(shg_rows).values()), "shgs": len(shgs)}
 
 
 def plot_counts(rows: list[dict]) -> dict:
@@ -179,7 +211,7 @@ def totals(rows: list[dict]) -> dict:
     """Headline numbers for a set of rows."""
     with_yield = [r for r in rows if r["yield_likely_q_has"]]
     return {
-        "plans": len(rows), "farmers": farmers_of(rows),
+        "plans": len(rows), "farmers": farmers_of(rows), "no_id": no_id_plans(rows), **{"in_shg": shg_counts(rows)["in_shg"], "shgs": shg_counts(rows)["shgs"]},
         "area_acre": _sum(rows, "area_acre"),
         "area_with_estimate_acre": _sum(with_yield, "area_acre"),
         "prod": [_sum(rows, "yield_low_q"), _sum(rows, "yield_likely_q"), _sum(rows, "yield_high_q")],
