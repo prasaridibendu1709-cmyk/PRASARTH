@@ -173,6 +173,7 @@ def apply_save(report: dict, loc: dict, group: dict) -> None:
         st.session_state.pop("dup_ids", None)
         if res.group_id:
             report["group_id"] = res.group_id
+            st.session_state["saved_group"] = {"village_key": loc["village_key"], "shg": report.get("shg", ""), "id": res.group_id}
             st.session_state[("groups", loc["village_key"])] = records.fetch_groups(REG_URL, REG_TOKEN, loc["village_key"])[1]
         if res.farmer_id:
             report["farmer_id"] = res.farmer_id
@@ -419,7 +420,10 @@ with st.container(border=True):
         same_shg = [g for g in village_groups if shg and norm_text(g.get("shg")) == norm_text(shg)]
         gopts = ["__new__"] + [g["group_id"] for g in same_shg]
         gm_ = {g["group_id"]: g for g in same_shg}
-        gsel = st.selectbox(ui["grp_which"], gopts, key="grp_which", format_func=lambda i: ui["grp_new_plot"] if i == "__new__" else (
+        sg_ = st.session_state.get("saved_group") or {}
+        pre_ = sg_["id"] if (sg_.get("village_key") == loc["village_key"] and norm_text(sg_.get("shg")) == norm_text(shg)
+                             and sg_.get("id") in gm_) else "__new__"
+        gsel = st.selectbox(ui["grp_which"], gopts, index=gopts.index(pre_), key=f"grp_which_{pre_}", format_func=lambda i: ui["grp_new_plot"] if i == "__new__" else (
             f"{i} ({gm_[i]['n_members']} {ui['grp_farmers']})"))
         group_id = "" if gsel == "__new__" else gsel
         dflt = max(2, int(float(gm_[gsel]["n_members"] or 2))) if gsel in gm_ else 2
@@ -574,8 +578,11 @@ if REG_ON and owner_id:
     if pk_ not in st.session_state:
         ok_p, rows_p = records.fetch_plans(REG_URL, REG_TOKEN, farmer_id="" if plot_type == "group" else owner_id,
                                            group_id=owner_id if plot_type == "group" else "")
-        st.session_state[pk_] = rows_p if ok_p else []
-    old_plans = [p_ for p_ in st.session_state[pk_] if str(p_.get("status") or "").lower() not in ("cancelled", "deleted", "void", "replaced")]
+        if ok_p:
+            st.session_state[pk_] = rows_p
+        else:
+            st.warning(ui["plots_fail"])     # not cached: it is tried again on the next screen refresh
+    old_plans = [p_ for p_ in st.session_state.get(pk_, []) if str(p_.get("status") or "").lower() not in ("cancelled", "deleted", "void", "replaced")]
     if old_plans:
         by_plot: dict[int, list] = {}
         for p_ in old_plans:
@@ -607,11 +614,27 @@ if REG_ON and owner_id:
                 else:
                     st.info(ui["plot_new_season"].format(n=plot_no))
 
+def _plan_sig() -> str:
+    """What makes a plan 'the same plan': who, which plot, and every answer that changes the plan."""
+    ss_ = st.session_state.get("saved_sig") or {}
+    grp_ = "__new__" if group_id in ("", ss_.get("group_id")) else group_id
+    crops_ = [(c["crop"]["crop"], c["season"], round(float(c["area_ha"]), 4), c["sow"]["mode"], str(c["sow"]["date"]))
+              for c in crop_inputs]
+    return json.dumps([farmer.strip().lower(), loc.get("village_key"), plot_type, (shg or "").strip().lower(), grp_,
+                       group_total, plot_no, round(float(land_area), 4), land_unit, approach, no_test,
+                       sorted((k_, list(v_)) for k_, v_ in soil.items()), ph, crops_], default=str)
+
+
+cur_sig = _plan_sig()
+already = bool(st.session_state.get("saved_sig")) and st.session_state["saved_sig"]["sig"] == cur_sig
+
 save_now = False
 if REG_ON:
     save_now = st.radio(ui["save_mode"], ["try", "save"], horizontal=True, key="save_mode",
                         format_func=lambda m: ui["sv_" + m]) == "save"
-    if save_now:
+    if save_now and already:
+        st.success(ui["already_saved_hint"])
+    elif save_now:
         st.caption(ui["consent2"])
 
 # Generate -----------------------------------------------------------------
@@ -655,7 +678,16 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
         st.session_state["save_status"] = None
         st.session_state["change"] = None
         st.session_state.pop("dup_ids", None)
-        if REG_ON and save_now:
+        st.session_state["already_saved"] = False
+        if REG_ON and save_now and already:
+            sv_ = st.session_state["saved_sig"]           # same plan as already saved: keep its IDs, do not save again
+            report["report_id"] = sv_["report_id"]
+            report["farmer_id"] = sv_["farmer_id"]
+            if sv_["group_id"]:
+                report["group_id"] = sv_["group_id"]
+            st.session_state["save_status"] = "ok"
+            st.session_state["already_saved"] = True
+        elif REG_ON and save_now:
             if not no_test and loc["farmer_id"] and plot_type != "group":
                 mids = {k: sum(v) / 2 for k, v in soil.items()}
                 ok_h, prev = records.fetch_history(REG_URL, REG_TOKEN, loc["farmer_id"])
@@ -663,6 +695,9 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
                 if ok_h and prev:
                     st.session_state["change"] = (prev[-1]["test_date"], records.change_since_last(mids, prev))
             apply_save(report, loc, group)
+            if st.session_state.get("save_status") == "ok":
+                st.session_state["saved_sig"] = {"sig": cur_sig, "report_id": report["report_id"],
+                                                 "farmer_id": report.get("farmer_id", ""), "group_id": report.get("group_id", "")}
 
 # Results ------------------------------------------------------------------
 report = st.session_state.get("report")
@@ -688,7 +723,9 @@ if report:
         st.info(ui["no_test_info"])
 
     ss = st.session_state.get("save_status")
-    if ss == "ok":
+    if ss == "ok" and st.session_state.get("already_saved"):
+        st.info(ui["already_saved"])
+    elif ss == "ok":
         st.success(ui["save_ok"])
         if report.get("group", {}).get("plot_no", 1) and st.session_state.get("pending_save"):
             st.caption(ui["plot_saved_as"].format(n=report.get("group", {}).get("plot_no", 1)))
