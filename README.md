@@ -14,7 +14,7 @@
 
 | What | File in `kb/` | How |
 |---|---|---|
-| Village lat/long | `village_coords.csv` | `python tools/import_coords.py villages.csv` (names or codes), or send the file to the helper |
+| Village lat/long | `village_coords.csv` | `python tools/import_coords.py villages.xlsx` - columns state, district, block, gp, village, lat, lon (decimal or 22°27'37"N style); or send the file to the helper |
 | Crops that go together / better avoid | `combos_together.csv`, `combos_next.csv` | from the filled Excel template: `python tools/import_combos.py filled.xlsx` |
 | Zone-specific crop suitability | `zone_fit.csv` | same importer (sheet 3) |
 | Soil limits (pH) | `soil_limits.csv` | same importer (sheet 4) |
@@ -75,7 +75,8 @@ Everything in the `kb/` folder (yields, prices, labour days, costs, sowing dates
 ## Files
 | File | Purpose |
 |---|---|
-| `app.py` | The app screen |
+| `app.py` | Start file (only sets the side-menu names: App, Village plan, My area) |
+| `home.py` | The App screen |
 | `engine.py` | All calculations. Settings you may tune are at the top (marked ASSUMPTION) |
 | `crops.csv` | 35 crop rows (doses, split schedule, names and crop advice in 3 languages). Edit in Excel/Sheets |
 | `regions.csv` | All districts: state, district, latitude, longitude, farming zone |
