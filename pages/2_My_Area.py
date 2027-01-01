@@ -1,6 +1,6 @@
 """PRASARTH - My area (for PRASARI cadres).
 
-Sign in with an e-mail code. See what needs a look this week in your Gram Panchayats (batched by village and crop),
+Sign in with an e-mail code. See what needs a look this week in your Gram panchayats (batched by village and crop),
 tick jobs done, record the real sowing date, preview the Monday message. Staff with the PIN see the whole programme
 and can add or change cadres.
 """
@@ -48,7 +48,7 @@ lang = st.radio("Language / भाषा / ভাষা", i18n.LANGS, index=i18n
 st.session_state["lang_saved"] = lang
 ui = i18n.UI[lang]
 st.title("🌾 " + ui["ma_title"])
-st.page_link("app.py", label="⬅️ " + ui["app_name"])
+st.page_link("home.py", label="⬅️ " + ui["app_name"])
 
 URL, TOKEN = _secret("SHEET_WEBHOOK_URL"), _secret("SHEET_TOKEN")
 if not (URL and TOKEN):

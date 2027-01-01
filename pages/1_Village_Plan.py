@@ -45,7 +45,7 @@ ui = i18n.UI[lang]
 pn = i18n.PRODUCT_NAMES[lang]
 st.title("🗺️ " + ui["vp_title"])
 st.caption(ui["vp_help"])
-st.page_link("app.py", label="⬅️ " + ui["app_name"])
+st.page_link("home.py", label="⬅️ " + ui["app_name"])
 st.page_link("pages/2_My_Area.py", label=ui["ma_link"])
 
 # ---- lock ----------------------------------------------------------------------------------
@@ -89,6 +89,8 @@ if not rows_all:
 
 crop_names = {c["crop"]: c["names"][lang] for c in engine.load_crops()}
 ALL = ui["vp_all"]
+register = st.session_state.get("vp_register", [])
+member_of = {str(f.get("farmer_id") or "").upper(): str(f.get("group_id") or "").upper() for f in register if f.get("group_id")}
 
 # ---- filters -------------------------------------------------------------------------------
 with st.container(border=True):
@@ -130,7 +132,8 @@ if not rows:
     st.stop()
 
 # ---- headline numbers ----------------------------------------------------------------------
-t = vp.totals(rows)
+counted = rows if f_state == vp.UNMAPPED else [r for r in rows if r["place_ok"]]
+t = vp.totals(counted, member_of)
 k1, k2, k3 = st.columns(3)
 k1.metric(ui["vp_k_farmers"], f"{t['farmers']}")
 k2.metric(ui["vp_in_shg2"], f"{t['in_shg']}", help=ui["vp_in_shg2_help"])
@@ -140,12 +143,14 @@ k4.metric(ui["vp_k_area"], f"{t['area_acre']:,.1f}", help=f"{vp.acres(t['area_ac
 k5.metric(ui["vp_k_prod"], f"{t['prod'][1]:,.1f}", help=vp.range_text(t["prod"]))
 k6.metric(ui["vp_k_inc"], f"{t['income'][1]:,.0f}", help=vp.range_text(t["income"], money=True))
 st.caption(ui["vp_basis"].format(p=t["plans"], f=t["farmers"]))
+if len(counted) < len(rows):
+    st.caption(ui["vp_unmapped_excl"].format(n=len(rows) - len(counted)))
 if t["no_id"]:
     st.caption(ui["vp_no_id"].format(n=t["no_id"]))
 st.warning(ui["vp_est"])
 
 # ---- totals table --------------------------------------------------------------------------
-groups = vp.aggregate(rows, by)
+groups = vp.aggregate(rows, by, member_of)
 table = []
 raw = []
 for g in groups:
@@ -189,6 +194,48 @@ try:
     st.download_button(ui["vp_dl_pdf"], st.session_state["vp_pdf"], file_name="village_crop_plan.pdf", mime="application/pdf", type="primary")
 except Exception as e:  # the on-screen tables stay usable even if the PDF fails
     st.error(ui["pdf_failed"] + f"{type(e).__name__}: {e}")
+
+# ---- staff: plans that have no place ---------------------------------------------------------
+unm = vp.unmapped_plans(rows_all)
+if unm:
+    with st.expander("🛠️ " + ui["vp_fix_title"].format(n=len(unm))):
+        st.caption(ui["vp_fix_help"])
+        fi = st.selectbox(ui["vp_fix_pick"], list(range(len(unm))), key="fx_pick", format_func=lambda i: (
+            f"{unm[i]['farmer_id'] or unm[i]['group_id'] or '-'} | {', '.join(unm[i]['crops'])} | {unm[i]['area_acre']:.2f} acre | {unm[i]['saved_at']}"))
+        regions_fx = engine.load_regions()
+        fx_state = st.selectbox(ui["state"], engine.STATES, format_func=lambda x: i18n.STATE_NAMES[lang][x], key="fx_state")
+        fx_dl = engine.districts_of(regions_fx, fx_state)
+        fx_names = [r["district"] for r in fx_dl]
+        fx_dist = st.selectbox(ui["district"], fx_names, key=f"fx_dist_{fx_state}") if fx_names else None
+        lgd = location.lgd_district(fx_state, fx_dist) if fx_dist else None
+        if lgd is None:
+            st.info(ui["vp_fix_nolgd"])
+        else:
+            floc = {"state_code": location.STATE_ABBR[fx_state], "district_code": lgd[1], "block_code": "", "gp_code": "",
+                    "village_code": "", "village_key": "", "state": fx_state, "district": fx_dist, "block": "", "village": ""}
+            bl = location.blocks(fx_state, lgd[1], priority_only=False)
+            bm = {b["code"]: b for b in bl}
+            if bm:
+                bc = st.selectbox(ui["block_pick"], list(bm), format_func=lambda c: bm[c]["label"], key=f"fx_blk_{fx_state}_{fx_dist}")
+                floc.update(block_code=bc, block=bm[bc]["name"])
+                gcode = None
+                if location.has_gp(fx_state):
+                    gl = location.gps(fx_state, bc)
+                    gm = {g["code"]: g["name"] for g in gl}
+                    gcode = st.selectbox(ui["gp"], list(gm), format_func=gm.get, key=f"fx_gp_{fx_state}_{bc}") if gm else None
+                vl = location.villages(fx_state, bc, gcode)
+                vm = {v["key"]: v for v in vl}
+                if vm:
+                    vk = st.selectbox(ui["village_pick"], list(vm), format_func=lambda k: vm[k]["label"], key=f"fx_vil_{bc}_{gcode}")
+                    floc.update(village_code=vm[vk]["code"], village=vm[vk]["name"], village_key=location.full_key(fx_state, vk),
+                                gp_code=vm[vk]["gp_code"] if location.has_gp(fx_state) else "")
+                    if st.button(ui["vp_fix_btn"], key="fx_btn"):
+                        ok_fx, err_fx = records.fix_place(URL, TOKEN, unm[fi]["report_id"], unm[fi]["farmer_id"], floc)
+                        if ok_fx:
+                            st.success(ui["vp_fix_ok"])
+                            st.session_state.pop("vp_rows", None)
+                        else:
+                            st.error(err_fx or ui["save_fail"])
 
 # ---- map -----------------------------------------------------------------------------------
 st.subheader("🗺️ " + ui["vp_map_title"])
