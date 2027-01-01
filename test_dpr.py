@@ -116,4 +116,22 @@ for lang in ("en", "hi", "bn"):
     for e in rep["entries"]:
         d = dpr.build(rep, e, e["crop"], dpr.default_sow_date(e["crop"]["crop"], "rabi", today), wx=wx)
         assert dpr_report.build_dpr_pdf(rep, d, e["crop"], lang).startswith(b"%PDF")
+        # V6: approximate date and no date at all
+        sd = dpr.default_sow_date(e["crop"]["crop"], "rabi", today)
+        d_ap = dpr.build(rep, e, e["crop"], sd, wx=wx, date_mode="approx")
+        d_no = dpr.build(rep, e, e["crop"], None, wx=wx)
+        assert d_ap["date_mode"] == "approx" and d_no["date_mode"] == "none" and d_no["sow_date"] is None
+        assert dpr_report.build_dpr_pdf(rep, d_ap, e["crop"], lang).startswith(b"%PDF")
+        assert dpr_report.build_dpr_pdf(rep, d_no, e["crop"], lang).startswith(b"%PDF")
+        assert abs(d_no["cost"] - d["cost"]) < 1e-6 and d_no["seed_total_kg"] > 0   # numbers do not depend on the date
+        assert [n for _, n in d_no["key_days"]] == [n for _, n in d["key_days"]]
 print("PDF builders ran for en / hi / bn")
+assert dpr.seed_text(0.15) == "150 g" and dpr.seed_text(2.0) == "2.0 kg" and dpr.seed_text(0) == "-"
+
+# a crop without DPR data must not crash the pest watch (wheat, chickpea, lentil, groundnut, okra, onion)
+import engine as _eng
+for _c in _eng.load_crops():
+    for _s in dpr.BASE_PREF:
+        assert isinstance(dpr.top_pests(_c["crop"], _s, 3, {"past7": 40, "next3": 25, "tmax": 30}), list)
+assert dpr.top_pests("wheat", "rabi") == [] and dpr.pest_list("onion", "kharif") == []
+print("pest watch works for every crop")

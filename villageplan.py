@@ -67,6 +67,9 @@ def enrich(rows: list[dict]) -> list[dict]:
         o["is_group"] = str(r.get("plot_type") or "").lower() == "group"
         o["members"] = sorted({m.strip().upper() for m in str(r.get("member_ids") or "").split(";") if m.strip()})
         o["n_members"] = max(int(num(r.get("n_members")) or 1), len(o["members"]), 1) if o["is_group"] else 1
+        o["group_id"] = str(r.get("group_id") or "").strip().upper()
+        o["plot_no"] = str(r.get("plot_no") or "").strip()
+        o["date_status"] = str(r.get("date_status") or "").strip().lower()
         o["shg_label"] = str(r.get("shg") or "").strip()
         o["shg_norm"] = norm(r.get("shg"))
         out.append(o)
@@ -74,21 +77,39 @@ def enrich(rows: list[dict]) -> list[dict]:
 
 
 def latest_only(rows: list[dict]) -> list[dict]:
-    """Keep the newest row for each (farmer, crop, season, year). Rows without a farmer ID are all kept."""
-    keep: dict[tuple, dict] = {}
-    extra = []
+    """Which saved rows count.
+
+    New style (rows with a plot number, saved by version 6): for one farmer (or group), season, year and PLOT only the newest
+    plan counts, all of its crops. Making the plan again for the same plot therefore replaces the old one, even if the crops
+    changed; a different plot number is a different piece of land and is added.
+    Old style (no plot number): the newest row for each (farmer, crop, season, year). Rows with neither a farmer nor a group
+    are all kept (they show up as 'plans without an ID')."""
+    old: dict[tuple, tuple] = {}
+    newest: dict[tuple, tuple] = {}
+    extra: list[dict] = []
+    plotted: list[tuple] = []
     for i, r in enumerate(rows):
+        if str(r.get("status") or "").lower() in ("cancelled", "deleted", "void", "replaced"):
+            continue
         fid = str(r.get("farmer_id") or "").strip().upper()
-        if str(r.get("status") or "").lower() in ("cancelled", "deleted", "void"):
-            continue
-        if not fid:
+        gid = str(r.get("group_id") or "").strip().upper()
+        owner = fid or gid
+        stamp = (str(r.get("saved_at") or ""), i)
+        plot = str(r.get("plot_no") or "").strip()
+        if not owner:
             extra.append(r)
-            continue
-        key = (fid, r.get("crop"), r.get("season"), str(r.get("year") or ""))
-        old = keep.get(key)
-        if old is None or (str(r.get("saved_at") or ""), i) >= (str(old[1].get("saved_at") or ""), old[0]):
-            keep[key] = (i, r)
-    return [v[1] for v in keep.values()] + extra
+        elif plot:
+            key = (owner, r.get("season"), str(r.get("year") or ""), plot)
+            plotted.append((key, r))
+            if key not in newest or stamp >= newest[key][0]:
+                newest[key] = (stamp, str(r.get("report_id") or ""))
+        else:
+            key = (owner, r.get("crop"), r.get("season"), str(r.get("year") or ""))
+            if key not in old or stamp >= old[key][0]:
+                old[key] = (stamp, r)
+    kept = [v[1] for v in old.values()]
+    kept += [r for key, r in plotted if str(r.get("report_id") or "") == newest[key][1]]
+    return kept + extra
 
 
 def filter_rows(rows: list[dict], state=None, district_code=None, block_code=None, gp_code=None, village_key=None,
@@ -119,40 +140,55 @@ def filter_rows(rows: list[dict], state=None, district_code=None, block_code=Non
     return out
 
 
-def _group_extra(rows: list[dict]) -> dict:
-    """Group members typed only as a head-count (no IDs). One count per lead farmer (the biggest group he or she
-    leads), so a group with two crops is not counted twice. A row without a lead ID is keyed by its report."""
-    extra: dict[str, int] = {}
+def _group_extra(rows: list[dict], member_of: dict | None = None, shg_only: bool = False) -> int:
+    """Group members counted only by number.
+    * Group plots with a group ID (version 6): the group's head-count minus the members who already have their own ID
+      (those are counted as farmers through their own plans).
+    * Older group plots led by one registered farmer: head-count minus that farmer minus known member IDs.
+    The biggest head-count of a group is used, so a group with two crops is not counted twice."""
+    member_of = member_of or {}
+    ids_by_group: dict[str, set] = {}
+    for r in rows:
+        fid = str(r.get("farmer_id") or "").strip().upper()
+        if fid and member_of.get(fid):
+            ids_by_group.setdefault(member_of[fid], set()).add(fid)
+    biggest: dict[str, int] = {}
     for r in rows:
         if not r.get("is_group"):
             continue
+        if shg_only and not r.get("shg_norm"):
+            continue
+        gid = r.get("group_id") or ""
         fid = str(r.get("farmer_id") or "").strip().upper()
-        n = max(r.get("n_members", 1) - 1 - len([m for m in r.get("members", []) if m != fid]), 0)
-        key = fid or ("R:" + str(r.get("report_id") or id(r)))
-        extra[key] = max(extra.get(key, 0), n)
-    return extra
+        if gid:
+            key, n = "G:" + gid, r.get("n_members", 1) - len(ids_by_group.get(gid, ()))
+        else:   # older: lead farmer + member IDs
+            key = "F:" + (fid or str(r.get("report_id") or id(r)))
+            n = r.get("n_members", 1) - (1 if fid else 0) - len([m for m in r.get("members", []) if m != fid])
+        biggest[key] = max(biggest.get(key, 0), max(n, 0))
+    return sum(biggest.values())
 
 
-def farmers_of(rows: list[dict]) -> int:
-    """People: distinct farmer IDs (a group member who also has an own plot counts once) plus group members typed
-    only as a number. Plans WITHOUT a farmer ID are not counted as farmers (see no_id_plans)."""
+def farmers_of(rows: list[dict], member_of: dict | None = None) -> int:
+    """People: distinct farmer IDs (a group member who also has an own plan counts once) plus group members counted only by
+    number. Plans WITHOUT a farmer or group ID are not counted as farmers (see no_id_plans)."""
     ids = set()
     for r in rows:
         fid = str(r.get("farmer_id") or "").strip().upper()
         if fid:
             ids.add(fid)
         ids.update(r.get("members", []))
-    return len(ids) + sum(_group_extra(rows).values())
+    return len(ids) + _group_extra(rows, member_of)
 
 
 def no_id_plans(rows: list[dict]) -> int:
-    return sum(1 for r in rows if not str(r.get("farmer_id") or "").strip())
+    return sum(1 for r in rows if not str(r.get("farmer_id") or "").strip() and not r.get("group_id"))
 
 
-def shg_counts(rows: list[dict]) -> dict:
+def shg_counts(rows: list[dict], member_of: dict | None = None) -> dict:
     """From the plans shown: farmers who are in an SHG, and how many different SHGs (village + name).
     A plan that names an SHG means the farmer said 'yes, in an SHG'. Group members counted by number are in the
-    same SHG as their lead farmer (the form only asks about groups when the answer is yes)."""
+    same SHG (the form asks about groups only when the answer is yes)."""
     ids = set()
     shgs = set()
     shg_rows = []
@@ -165,7 +201,7 @@ def shg_counts(rows: list[dict]) -> dict:
         if fid:
             ids.add(fid)
         ids.update(r.get("members", []))
-    return {"in_shg": len(ids) + sum(_group_extra(shg_rows).values()), "shgs": len(shgs)}
+    return {"in_shg": len(ids) + _group_extra(shg_rows, member_of, shg_only=True), "shgs": len(shgs)}
 
 
 def plot_counts(rows: list[dict]) -> dict:
@@ -207,11 +243,12 @@ def _sum(rows, k):
     return sum(r[k] for r in rows)
 
 
-def totals(rows: list[dict]) -> dict:
-    """Headline numbers for a set of rows."""
+def totals(rows: list[dict], member_of: dict | None = None) -> dict:
+    """Headline numbers for a set of rows. member_of = {farmer_id: group_id} from the farmer register."""
     with_yield = [r for r in rows if r["yield_likely_q_has"]]
+    sc = shg_counts(rows, member_of)
     return {
-        "plans": len(rows), "farmers": farmers_of(rows), "no_id": no_id_plans(rows), **{"in_shg": shg_counts(rows)["in_shg"], "shgs": shg_counts(rows)["shgs"]},
+        "plans": len(rows), "farmers": farmers_of(rows, member_of), "no_id": no_id_plans(rows), "in_shg": sc["in_shg"], "shgs": sc["shgs"],
         "area_acre": _sum(rows, "area_acre"),
         "area_with_estimate_acre": _sum(with_yield, "area_acre"),
         "prod": [_sum(rows, "yield_low_q"), _sum(rows, "yield_likely_q"), _sum(rows, "yield_high_q")],
@@ -224,7 +261,7 @@ def acres(acre: float) -> dict:
     return {"acre": acre, "ha": acre * engine.ACRE_HA, "decimal": acre * DEC_PER_ACRE}
 
 
-def aggregate(rows: list[dict], by: str = "crop") -> list[dict]:
+def aggregate(rows: list[dict], by: str = "crop", member_of: dict | None = None) -> list[dict]:
     """Group totals. by = 'crop' | 'village' | 'gp' | 'shg'. Each result has place, crop, season, farmers, area, prod, income."""
     groups: dict[tuple, list[dict]] = defaultdict(list)
     labels: dict[tuple, str] = {}
@@ -245,7 +282,7 @@ def aggregate(rows: list[dict], by: str = "crop") -> list[dict]:
         labels.setdefault(key, lab)
     out = []
     for key, rs in groups.items():
-        t = totals(rs)
+        t = totals(rs, member_of)
         out.append({"place_key": key[0], "place": labels[key], "crop": key[1], "season": key[2], "farmers": t["farmers"],
                     "plans": t["plans"], "area_acre": t["area_acre"], "prod": t["prod"], "income": t["income"],
                     "no_estimate": t["no_estimate"]})
@@ -293,3 +330,17 @@ def range_text(v: list[float], money: bool = False) -> str:
     if money:
         return f"{lo:,.0f} - {mid:,.0f} - {hi:,.0f}"
     return f"{lo:,.1f} - {mid:,.1f} - {hi:,.1f}"
+
+
+def unmapped_plans(rows: list[dict]) -> list[dict]:
+    """Plans that have no valid village (one entry per saved plan): report_id, owner ID, crops, area. For the staff fix box."""
+    by: dict[str, dict] = {}
+    for r in rows:
+        if r.get("place_ok"):
+            continue
+        rid = str(r.get("report_id") or "")
+        e = by.setdefault(rid, {"report_id": rid, "farmer_id": str(r.get("farmer_id") or ""), "group_id": r.get("group_id", ""),
+                                "crops": [], "area_acre": 0.0, "saved_at": str(r.get("saved_at") or "")})
+        e["crops"].append(f"{r.get('crop')} ({r.get('season')})")
+        e["area_acre"] += r.get("area_acre", 0.0)
+    return sorted(by.values(), key=lambda e: e["saved_at"])

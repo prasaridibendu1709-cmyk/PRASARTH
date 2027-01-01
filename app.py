@@ -14,6 +14,7 @@ from pathlib import Path
 
 import streamlit as st
 
+import combos
 import dpr
 import dpr_report
 import engine
@@ -21,6 +22,7 @@ import i18n
 import kbtext
 import location
 import records
+import sowing
 from pdf_report import MissingFontError, build_pdf
 
 BASE = Path(__file__).parent
@@ -158,6 +160,31 @@ def load_data():
     return engine.load_crops(), engine.load_regions()
 
 
+def apply_save(report: dict, loc: dict, group: dict) -> None:
+    """Save the plan and keep the answers (IDs, duplicate warning) in the session."""
+    res = records.save_report(REG_URL, REG_TOKEN, report, loc, group)
+    st.session_state["save_status"] = "ok" if res.ok else ("dup" if res.error == "duplicate" else "fail")
+    st.session_state["save_err"] = res.error
+    st.session_state["member_ids"] = res.member_ids
+    st.session_state["pending_save"] = (report, dict(loc), dict(group))
+    if res.error == "duplicate":
+        st.session_state["dup_ids"] = list(res.duplicates)
+    if res.ok:
+        st.session_state.pop("dup_ids", None)
+        if res.group_id:
+            report["group_id"] = res.group_id
+            st.session_state[("groups", loc["village_key"])] = records.fetch_groups(REG_URL, REG_TOKEN, loc["village_key"])[1]
+        if res.farmer_id:
+            report["farmer_id"] = res.farmer_id
+            st.session_state["loc"]["farmer_id"] = res.farmer_id
+            if not group.get("member_of_group") and group.get("plot_type") != "group":
+                st.session_state["saved_farmer"] = {"key": (report["farmer"].lower(), loc["village_key"]), "id": res.farmer_id}
+        for k_ in [k for k in st.session_state if isinstance(k, tuple) and k[:1] == ("plans",)]:
+            st.session_state.pop(k_, None)        # the plans list of this farmer has changed
+        st.session_state["pdf_cache"] = {}   # the PDFs must show the new ID
+        st.session_state["dpr_cache"] = {}
+
+
 def logo_html() -> str:
     if LOGO.exists():
         b64 = base64.b64encode(LOGO.read_bytes()).decode()
@@ -167,6 +194,13 @@ def logo_html() -> str:
 
 def section(n: int, text: str) -> None:
     st.markdown(f'<div class="sec"><span class="b">{n}</span>{text}</div>', unsafe_allow_html=True)
+
+
+TODAY = dt.date.today()
+
+
+def norm_text(t) -> str:
+    return re.sub(r"\s+", " ", str(t or "")).strip().lower()
 
 
 # -------------------------------------------------------------------- page ----
@@ -262,17 +296,35 @@ with st.container(border=True):
 # 2. Farmer ----------------------------------------------------------------
 section(2, ui["s1"])
 farmer, shg = "", ""
+member_group = ""     # group plot this farmer is a member of (the head-count is already in that group)
+group_id = ""         # an existing group plot of this village that this plan is for
 with st.container(border=True):
-    modes = ["new", "old"] if (REG_ON and loc["village_key"]) else ["new"]
+    can_reg = bool(REG_ON and loc["village_key"])
+    modes = ["new", "old", "member"] if can_reg else ["new"]
     mode = st.radio(ui["fm_mode"], modes, format_func=lambda m: ui["fm_" + m], horizontal=True, key="fm_mode") if len(modes) > 1 else "new"
     known_shgs = []
-    if REG_ON and loc["village_key"]:
+    village_groups = []
+    if can_reg:
         sk = ("shgs", loc["village_key"])
         if sk not in st.session_state:
             st.session_state[sk] = records.shg_names(REG_URL, REG_TOKEN, loc["village_key"])
         known_shgs = st.session_state[sk]
+        gk = ("groups", loc["village_key"])
+        if gk not in st.session_state:
+            ok_g, grs = records.fetch_groups(REG_URL, REG_TOKEN, loc["village_key"])
+            st.session_state[gk] = grs if ok_g else []
+        village_groups = st.session_state[gk]
     picked_shg = ""
-    if mode == "new":
+    if mode in ("new", "member"):
+        if mode == "member":
+            if village_groups:
+                gmap_ = {g["group_id"]: g for g in village_groups}
+                member_group = st.selectbox(ui["fm_pick_group"], list(gmap_), key="fm_member_group", format_func=lambda i: (
+                    f"{gmap_[i]['shg'] or '-'} - {i} ({gmap_[i]['n_members']} {ui['grp_farmers']}, {gmap_[i]['linked']} {ui['grp_have_id']})"))
+                picked_shg = str(gmap_[member_group].get("shg") or "")
+                st.caption(ui["fm_member_help"])
+            else:
+                st.info(ui["fm_no_groups"])
         farmer = st.text_input(ui["farmer_name"], key="farmer").strip()
         if REG_ON:
             st.caption(ui["fm_issue"])
@@ -324,19 +376,28 @@ with st.container(border=True):
                     st.info(ui["hist_none2"])
                 else:
                     st.warning(ui["hist_fail"])
+    # a farmer who was just registered in this session keeps the same ID when the plan is made again
+    sf = st.session_state.get("saved_farmer")
+    if REG_ON and not loc["farmer_id"] and mode != "old" and sf and farmer and sf["key"] == (farmer.lower(), loc["village_key"]):
+        loc["farmer_id"] = sf["id"]
+        st.info(ui["fm_reuse"].format(i=sf["id"]))
+
     # self-help group: two clear answers, no pre-selected default
     shg_status = "unknown"
     shg = ""
-    if REG_ON:
+    if REG_ON and member_group:
+        shg_status, shg = "member", picked_shg
+        st.caption(ui["fm_member_shg"].format(s=shg or "-"))
+    elif REG_ON:
         stat_opts = ["member", "none"]
         shg_status = st.radio(ui["shg_status"], stat_opts, index=(0 if picked_shg else None), horizontal=True,
-                              format_func=lambda o: ui["shgs_" + o], key=f"shg_status_{loc['farmer_id'] or 'new'}")
-    if shg_status == "member" or not REG_ON:
+                              format_func=lambda o: ui["shgs_" + o], key=f"shg_status_{loc['farmer_id'] if mode == 'old' else 'new'}")
+    if (shg_status == "member" and not member_group) or not REG_ON:
         if known_shgs or (REG_ON and loc["village_key"]):
             NEW = "__new__"
             opts = known_shgs + [NEW]
             idx = opts.index(picked_shg) if picked_shg in opts else 0
-            choice = st.selectbox(ui["shg_pick"], opts, index=idx, key=f"shg_pick_{loc['farmer_id'] or 'new'}",
+            choice = st.selectbox(ui["shg_pick"], opts, index=idx, key=f"shg_pick_{loc['farmer_id'] if mode == 'old' else 'new'}",
                                   format_func=lambda o: ui["shg_new"] if o == NEW else o)
             if choice == NEW:
                 shg = st.text_input(ui["shg_new_name"], key="shg_new_name").strip()
@@ -347,16 +408,25 @@ with st.container(border=True):
                 shg = choice
         else:
             shg = st.text_input(ui["shg_pick"], key="shg_free").strip()
-    # one farmer, or a group farming one plot together (asked only when the farmer is in an SHG)
+    # one farmer, or a group plot of equal members (asked only when the farmer is in an SHG)
     plot_type = "individual"
-    group_ids, group_new, group_total, gmap_names = [], [], 1, {}
-    if REG_ON and shg_status == "member":
+    group_total = 1
+    if REG_ON and shg_status == "member" and not member_group:
         plot_type = st.radio(ui["plot_type"], ["individual", "group"], horizontal=True,
                              format_func=lambda o: ui["pt_" + o], key="plot_type")
     if plot_type == "group":
-        st.info(ui["grp_lead2"])
-        group_total = int(st.number_input(ui["grp_total2"], min_value=2, value=2, step=1, key="grp_total2"))
+        st.info(ui["grp_lead3"])
+        same_shg = [g for g in village_groups if shg and norm_text(g.get("shg")) == norm_text(shg)]
+        gopts = ["__new__"] + [g["group_id"] for g in same_shg]
+        gm_ = {g["group_id"]: g for g in same_shg}
+        gsel = st.selectbox(ui["grp_which"], gopts, key="grp_which", format_func=lambda i: ui["grp_new_plot"] if i == "__new__" else (
+            f"{i} ({gm_[i]['n_members']} {ui['grp_farmers']})"))
+        group_id = "" if gsel == "__new__" else gsel
+        dflt = max(2, int(float(gm_[gsel]["n_members"] or 2))) if gsel in gm_ else 2
+        group_total = int(st.number_input(ui["grp_total2"], min_value=2, value=dflt, step=1, key=f"grp_total2_{gsel}"))
         st.caption(ui["grp_note2"])
+        loc["farmer_id"] = ""
+        farmer = (shg + " - " + ui["grp_plot_word"]) if shg else ui["grp_plot_word"]
     with st.expander(ui["more"]):
         plot = st.text_input(ui["plot"], key="plot")
         prepared_by = st.text_input(ui["prepared_by"], key="prepared_by")
@@ -445,7 +515,7 @@ for i in range(n_crops):
         crop_names = {c["crop"]: c["names"][lang] for c in season_crops}
         crop_key = s2c.selectbox(ui["crop"], list(crop_names), format_func=crop_names.get, key=f"crop_{i}_{season_i}")
         crop_i = next(c for c in season_crops if c["crop"] == crop_key)
-        fit_i, fit_codes = dpr.season_fit(crop_key, season_i)
+        fit_i, fit_codes = dpr.season_fit(crop_key, season_i, region["zone"])
         if fit_i != "good":
             box = st.warning if fit_i == "poor" else st.info
             box("**" + ui["fit_" + fit_i] + "**\n\n" + "\n".join("- " + kbtext.CAUTIONS[lang][c] for c in fit_codes)
@@ -461,7 +531,29 @@ for i in range(n_crops):
             area_ha_i = land_ha * SHARES[share]
             unit_i = land_unit
             area_i = (land_area or 0.0) * SHARES[share]
-        crop_inputs.append({"crop": crop_i, "season": season_i, "area_ha": area_ha_i, "area": area_i, "unit": unit_i})
+        # sowing date: asked here so that the crop plan and the field team's reminders use the same date
+        sow_i = {"mode": "none", "date": None, "set": True}
+        if dpr.has_dpr(crop_key, season_i):
+            sow_i["set"] = False
+            sow_choice = st.radio(ui["sow_mode"], sowing.MODES, index=None, horizontal=True, key=f"sowmode_{i}",
+                                  format_func=lambda m: ui["sowm_" + m], help=ui["sow_help"])
+            d_lo, d_hi = sowing.date_range(TODAY)
+            d_def = dpr.default_sow_date(crop_key, season_i, TODAY)
+            if sow_choice == "exact":
+                sd = st.date_input(ui["dpr_sow"], value=sowing.clamp(d_def, TODAY), min_value=d_lo, max_value=d_hi,
+                                   format="DD/MM/YYYY", key=f"sowdate_{i}_{crop_key}_{season_i}", help=ui["dpr_sow_help"])
+                sow_i.update(mode="exact", date=sd, set=True)
+                if sd < TODAY:
+                    st.warning(ui["dpr_sow_past"])
+            elif sow_choice == "approx":
+                hm = sowing.half_months(TODAY)
+                sel = st.selectbox(ui["sow_around"], list(range(len(hm))), index=sowing.nearest_half(hm, d_def),
+                                   key=f"sowhalf_{i}_{crop_key}_{season_i}", format_func=lambda k: sowing.half_label(hm[k][0], lang))
+                sow_i.update(mode="approx", date=hm[sel][1], set=True)
+            elif sow_choice == "none":
+                sow_i["set"] = True
+                st.caption(ui["sow_none_note"].format(t=sowing.usual_time(dpr.default_mmdd(crop_key, season_i), lang)))
+        crop_inputs.append({"crop": crop_i, "season": season_i, "area_ha": area_ha_i, "area": area_i, "unit": unit_i, "sow": sow_i})
 
 over = engine.overbooked_seasons([(c["season"], c["area_ha"]) for c in crop_inputs], land_ha) if land_ha > 0 else []
 for s in over:
@@ -474,9 +566,53 @@ approach = st.radio(
     captions=[ui["apc_" + a] for a in engine.APPROACHES], key="approach", label_visibility="collapsed",
 )
 
-consent = False
+# Which plot? Only when this farmer (or group) already has plans in the register ----------------------
+plot_no = 1
+owner_id = group_id if plot_type == "group" else loc["farmer_id"]
+if REG_ON and owner_id:
+    pk_ = ("plans", owner_id)
+    if pk_ not in st.session_state:
+        ok_p, rows_p = records.fetch_plans(REG_URL, REG_TOKEN, farmer_id="" if plot_type == "group" else owner_id,
+                                           group_id=owner_id if plot_type == "group" else "")
+        st.session_state[pk_] = rows_p if ok_p else []
+    old_plans = [p_ for p_ in st.session_state[pk_] if str(p_.get("status") or "").lower() not in ("cancelled", "deleted", "void", "replaced")]
+    if old_plans:
+        by_plot: dict[int, list] = {}
+        for p_ in old_plans:
+            try:
+                pn_ = int(float(p_.get("plot_no") or 1))
+            except ValueError:
+                pn_ = 1
+            by_plot.setdefault(pn_, []).append(p_)
+        new_sy = {(c["season"], sowing.season_year(c["season"], c["sow"]["date"] or TODAY)) for c in crop_inputs}
+
+        def _desc(pn_):
+            last = max(by_plot[pn_], key=lambda x: str(x.get("saved_at") or ""))["report_id"]
+            return ", ".join(f"{crop_label.get(x['crop'], x['crop'])} ({ui['season_' + str(x['season'])].split(' (')[0]} {x.get('year', '')})"
+                             for x in by_plot[pn_] if x["report_id"] == last)
+        crop_label = {c["crop"]: c["names"][lang] for c in crops}
+        conflict = [pn_ for pn_ in by_plot if any((str(x["season"]), str(x.get("year"))) in {(a_, str(b_)) for a_, b_ in new_sy} for x in by_plot[pn_])]
+        popts = sorted(by_plot) + [0]
+        pdef = popts.index(conflict[0]) if conflict else 0
+        with st.container(border=True):
+            picked_plot = st.selectbox(ui["plot_which"], popts, index=pdef, key=f"plot_which_{owner_id}",
+                                       format_func=lambda n_: ui["plot_another"] if n_ == 0 else ui["plot_item"].format(n=n_, d=_desc(n_)))
+            if picked_plot == 0:
+                plot_no = max(by_plot) + 1
+                st.info(ui["plot_add_info"].format(n=plot_no))
+            else:
+                plot_no = picked_plot
+                if picked_plot in conflict:
+                    st.warning(ui["plot_replace_warn"].format(n=plot_no, d=_desc(plot_no)))
+                else:
+                    st.info(ui["plot_new_season"].format(n=plot_no))
+
+save_now = False
 if REG_ON:
-    consent = st.checkbox(ui["consent2"], key="consent")
+    save_now = st.radio(ui["save_mode"], ["try", "save"], horizontal=True, key="save_mode",
+                        format_func=lambda m: ui["sv_" + m]) == "save"
+    if save_now:
+        st.caption(ui["consent2"])
 
 # Generate -----------------------------------------------------------------
 if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
@@ -485,10 +621,13 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
         needed = False
     if REG_ON and (shg_status not in ("member", "none") or (shg_status == "member" and not shg.strip())):
         needed = False
-    if not (farmer.strip() and needed and land_ha > 0 and all(c["area_ha"] > 0 for c in crop_inputs)
+    sow_ok = all(c["sow"]["set"] for c in crop_inputs)
+    if not (farmer.strip() and needed and land_ha > 0 and all(c["area_ha"] > 0 for c in crop_inputs) and sow_ok
             and (no_test or st.session_state.get("scan_date"))):
         st.session_state.pop("report", None)
         st.error(ui["fill_required"])
+        if not sow_ok:
+            st.error(ui["fill_sow"])
         if REG_ON and shg_status not in ("member", "none"):
             st.error(ui["fill_shg"])
         elif REG_ON and shg_status == "member" and not shg.strip():
@@ -507,30 +646,23 @@ if st.button("✅ " + ui["generate"], type="primary", use_container_width=True):
         report["no_test"] = no_test
         report["gp"] = gp_name
         report["farmer_id"] = loc["farmer_id"]
-        group = {"plot_type": plot_type, "member_ids": list(group_ids), "new_members": list(group_new),
-                 "n_members_typed": group_total if plot_type == "group" else 1, "shg_status": shg_status}
+        group = {"plot_type": plot_type, "member_ids": [], "new_members": [], "group_id": group_id, "plot_no": plot_no,
+                 "member_of_group": member_group, "n_members_typed": group_total if plot_type == "group" else 1,
+                 "shg_status": shg_status}
         report["group"] = group
-        st.session_state["member_names"] = ([farmer.strip()] + [gmap_names.get(i, i) for i in group_ids] + group_new) if plot_type == "group" else []
         st.session_state["report"] = report
         st.session_state["loc"] = dict(loc)
         st.session_state["save_status"] = None
         st.session_state["change"] = None
-        if REG_ON and consent:
-            if not no_test:
+        st.session_state.pop("dup_ids", None)
+        if REG_ON and save_now:
+            if not no_test and loc["farmer_id"] and plot_type != "group":
                 mids = {k: sum(v) / 2 for k, v in soil.items()}
-                if loc["farmer_id"]:
-                    ok_h, prev = records.fetch_history(REG_URL, REG_TOKEN, loc["farmer_id"])
-                    prev = [p for p in prev if str(p.get("n_mid", "")) != ""]
-                    if ok_h and prev:
-                        st.session_state["change"] = (prev[-1]["test_date"], records.change_since_last(mids, prev))
-            res = records.save_report(REG_URL, REG_TOKEN, report, loc, group)
-            st.session_state["save_status"] = "ok" if res.ok else "fail"
-            st.session_state["member_ids"] = res.member_ids
-            if res.ok and res.farmer_id:
-                report["farmer_id"] = res.farmer_id
-                st.session_state["loc"]["farmer_id"] = res.farmer_id
-                st.session_state["pdf_cache"] = {}   # the PDFs must show the new ID
-                st.session_state["dpr_cache"] = {}
+                ok_h, prev = records.fetch_history(REG_URL, REG_TOKEN, loc["farmer_id"])
+                prev = [p for p in prev if str(p.get("n_mid", "")) != ""]
+                if ok_h and prev:
+                    st.session_state["change"] = (prev[-1]["test_date"], records.change_since_last(mids, prev))
+            apply_save(report, loc, group)
 
 # Results ------------------------------------------------------------------
 report = st.session_state.get("report")
@@ -548,30 +680,35 @@ if report:
     if report.get("farmer_id"):
         st.success(f"🆔 {ui['farmer_id']}: **{report['farmer_id']}**")
         st.caption(ui["id_note"])
-    mids = st.session_state.get("member_ids") or []
-    if report.get("group", {}).get("plot_type") == "group" and mids:
-        mnames = st.session_state.get("member_names") or []
-        if len(mnames) != len(mids):
-            mnames = [""] * len(mids)
-        st.markdown(f"**{ui['grp_ids']}**")
-        st.table([{ui["farmer_id"]: i, ui["farmer_name"]: n} for i, n in zip(mids, mnames)])
+    if report.get("group_id"):
+        st.success(f"👥 {ui['group_id']}: **{report['group_id']}**")
+        st.caption(ui["group_id_note"])
+
     if report.get("no_test"):
         st.info(ui["no_test_info"])
 
     ss = st.session_state.get("save_status")
     if ss == "ok":
         st.success(ui["save_ok"])
+        if report.get("group", {}).get("plot_no", 1) and st.session_state.get("pending_save"):
+            st.caption(ui["plot_saved_as"].format(n=report.get("group", {}).get("plot_no", 1)))
+    elif ss == "dup":
+        st.warning(ui["dup_warn"].format(i=", ".join(st.session_state.get("dup_ids", []))))
+        if st.button(ui["dup_other"]):
+            rep_, loc_, grp_ = st.session_state["pending_save"]
+            grp_["allow_duplicate"] = True
+            apply_save(rep_, loc_, grp_)
+            st.rerun()
     elif ss == "fail":
         st.warning(ui["save_fail"])
+        if st.session_state.get("save_err"):
+            with st.expander(ui["tech"]):
+                st.code(st.session_state["save_err"])
         if st.button(ui["save_retry"]):
-            res = records.save_report(REG_URL, REG_TOKEN, report, st.session_state.get("loc"), report.get("group"))
-            st.session_state["save_status"] = "ok" if res.ok else "fail"
-            st.session_state["member_ids"] = res.member_ids
-            if res.ok and res.farmer_id:
-                report["farmer_id"] = res.farmer_id
-                st.session_state["pdf_cache"] = {}
-                st.session_state["dpr_cache"] = {}
+            apply_save(report, st.session_state.get("loc") or {}, report.get("group") or {})
             st.rerun()
+    elif REG_ON and ss is None:
+        st.caption(ui["not_saved_note"])
 
     ch = st.session_state.get("change")
     if ch and ch[1]:
@@ -681,6 +818,29 @@ if report:
             st.markdown("- " + line)
         if len(entries) > 1:
             st.info(ui["rot_note"])
+        # reviewed crop-combination advice (data files in kb/; shows nothing while the files are empty)
+        cname = {c["crop"]: c["names"][lang] for c in crops}
+        adv = combos.advise([e["crop"]["crop"] for e in entries], {e["crop"]["crop"]: e["season"] for e in entries},
+                            report["zone"], report.get("ph"), lang)
+        def _cb_line(x, tail=""):
+            other = cname.get(x.get("other", ""), "")
+            head = (ui["cb_next_word"].format(a=cname.get(x["a"], x["a"]), b=cname.get(x["b"], x["b"])) if x.get("next")
+                    else f"{cname.get(x['a'], x['a'])} + {cname.get(x['b'], x['b'])}")
+            bits = [x.get("note", ""), x.get("action", ""), (ui["cb_ratio"] + ": " + x["ratio"]) if x.get("ratio") else "",
+                    (ui["cb_gap"] + ": " + x["gap"]) if x.get("gap") else ""]
+            return f"**{head}**  " + " ".join(b for b in bits if b) + tail
+        if adv["also"]:
+            st.markdown("**" + ui["cb_also"] + "**")
+            for x in adv["also"]:
+                st.markdown("- " + _cb_line(x))
+        if adv["avoid"]:
+            st.markdown("**" + ui["cb_avoid"] + "**")
+            for x in adv["avoid"]:
+                st.markdown("- " + _cb_line(x))
+        for x in adv["soil"]:
+            st.warning(ui["cb_soil"].format(c=cname.get(x["a"], x["a"]), ph=report.get("ph")) + " " + x.get("note", ""))
+        if adv["also"] or adv["avoid"] or adv["soil"]:
+            st.caption(ui["cb_note"])
 
     cache = st.session_state.setdefault("pdf_cache", {})
     ck = (report["report_id"], lang)
@@ -714,12 +874,14 @@ if report:
         meta = dpr.load_kb()["crop"][dpr.base_key(ckey, sk)]
         with st.container(border=True):
             st.markdown(f"**{e['crop']['names'][lang]} - {ui['season_' + sk].split(' (')[0]}**")
-            d_min, d_max = report["today"] - dt.timedelta(days=60), report["today"] + dt.timedelta(days=365)
-            d_def = min(max(dpr.default_sow_date(ckey, sk, report["today"]), d_min), d_max)
-            sow = st.date_input(ui["dpr_sow"], value=d_def, min_value=d_min, max_value=d_max,
-                                format="DD/MM/YYYY", key=f"dpr_sow_{report['report_id']}_{idx}", help=ui["dpr_sow_help"])
-            if sow < report["today"]:
-                st.warning(ui["dpr_sow_past"])
+            sw = e.get("sow") or {"mode": "none", "date": None}
+            sow, mode_ = sw.get("date"), sw.get("mode", "none")
+            if mode_ == "exact":
+                st.caption(f"{ui['d_sow']}: {sow:%d/%m/%Y}")
+            elif mode_ == "approx":
+                st.caption(f"{ui['d_sow']}: ~{sow:%d/%m/%Y} ({ui['d_approx']})")
+            else:
+                st.caption(f"{ui['d_sow']}: {ui['d_not_fixed']}")
             with st.expander(ui["dpr_prices"]):
                 p1, p2, p3 = st.columns(3)
                 prices = {
@@ -727,14 +889,16 @@ if report:
                     "likely": p2.number_input(ui["dpr_price_likely"], min_value=1, value=int(meta["price_likely"]), step=50, key=f"dpr_pm_{idx}_{ckey}_{sk}"),
                     "high": p3.number_input(ui["dpr_price_high"], min_value=1, value=int(meta["price_high"]), step=50, key=f"dpr_ph_{idx}_{ckey}_{sk}"),
                 }
-            plan_d = dpr.build(report, e, e["crop"], sow, wage=float(wage), prices=prices, wx=wx)
+            plan_d = dpr.build(report, e, e["crop"], sow, wage=float(wage), prices=prices, wx=wx, date_mode=mode_)
             sc = plan_d["scenarios"]["likely"]
-            m1, m2, m3 = st.columns(3)
+            m1, m2, m3, m4 = st.columns(4)
+            m4.metric(ui["d_seed_need"], dpr.seed_text(plan_d["seed_total_kg"]),
+                      help=ui["d_seed_val"].format(q=dpr.seed_text(plan_d["seed_total_kg"]), r=dpr.seed_text(plan_d["meta"]["seed_kg"])))
             m1.metric(ui["d_total_cost"], f"₹ {plan_d['cost']:,.0f}")
             m2.metric(ui["d_exp_income"], f"₹ {sc['income']:,.0f}")
             m3.metric(ui["d_exp_profit_cash"], f"₹ {sc['net_cash']:,.0f}")
             st.caption(ui["d_draft"])
-            dk = (report["report_id"], idx, lang, str(sow), wage, tuple(prices.values()))
+            dk = (report["report_id"], idx, lang, str(sow), mode_, wage, tuple(prices.values()))
             try:
                 if dk not in dcache:
                     if len(dcache) > 12:

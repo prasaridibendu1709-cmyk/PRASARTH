@@ -7,6 +7,7 @@ from fpdf.fonts import FontFace
 import engine
 import i18n
 import kbtext
+from dpr import seed_text
 from pdf_common import (LIGHT_GREEN, MissingFontError, bullets, g, header_band, new_pdf, note, rupees,  # noqa: F401
                         section, signature_lines, table)
 
@@ -23,9 +24,18 @@ def _day(ui, r) -> str:
     return str(a) if a == b else f"{a} {ui['w_to']} {b}"
 
 
-def _dates(ui, r) -> str:
+def _dates(ui, r, approx: bool = False) -> str:
     a, b = r["date_from"], r["date_to"]
-    return _dm(a) if a == b else f"{_dm(a)} {ui['w_to']} {_dm(b)}"
+    t = _dm(a) if a == b else f"{_dm(a)} {ui['w_to']} {_dm(b)}"
+    return ("~" + t) if approx else t
+
+
+def _sow_text(ui, d) -> str:
+    if d["date_mode"] == "exact":
+        return d["sow_date"].strftime("%d-%m-%Y")
+    if d["date_mode"] == "approx":
+        return "~" + d["sow_date"].strftime("%d-%m-%Y") + " (" + ui["d_approx"] + ")"
+    return ui["d_not_fixed"]
 
 
 def _work_text(ui, pn, lang, r) -> str:
@@ -63,7 +73,9 @@ def _pest_rows(ui, lang, d):
         name = kbtext.PEST_NAME[lang][pid] + f" ({ui['sev_' + r['severity']]})"
         if r["risk_now"]:
             name += f"\n[{ui['q_risk_now']}]"
-        when = f"{r['das_from']} {ui['w_to']} {r['das_to']}\n{_dm(r['date_from'])} {ui['w_to']} {_dm(r['date_to'])}"
+        when = f"{r['das_from']} {ui['w_to']} {r['das_to']}"
+        if d["date_mode"] != "none":
+            when += f"\n{'~' if d['date_mode'] == 'approx' else ''}{_dm(r['date_from'])} {ui['w_to']} {_dm(r['date_to'])}"
         prev = [kbtext.MEASURES[lang][c] for c in r["prevention"].split(";") if c]
         bio = [kbtext.MEASURES[lang][c] for c in r["bio"].split(";") if c]
         parts = ["- " + t for t in prev[:4] + bio[:3]]
@@ -86,18 +98,22 @@ def build_dpr_pdf(report: dict, d: dict, crop: dict, lang: str) -> bytes:
 
     # ---- page 1: summary ------------------------------------------------------------
     where = " / ".join(x for x in (report["village"], report["block"], report["district"]) if x) or "-"
+    seed_line = ui["d_seed_val"].format(q=seed_text(d["seed_total_kg"]), r=seed_text(meta["seed_kg"]))
     method = ui["d_method_transplant"] if meta["method"] == "transplant" else ui["d_method_direct"]
     area_txt = f"{g(round(d['acre'], 2))} {ui['unit_acre']}"
     head_rows = [
         (ui["d_farmer"], report["farmer"], ui["report_id"], report["report_id"]),
         (ui["village"] + " / " + ui["block"], where, ui["d_crop"], crop_name),
         (ui["d_area"], area_txt, ui["d_method"], method),
+        (ui["d_sow"], _sow_text(ui, d), ui["d_seed_need"], seed_line),
     ]
     if report.get("farmer_id"):
         head_rows.insert(1, (ui["farmer_id"], report["farmer_id"], ui["gp_label"], report.get("gp") or "-"))
     table(pdf, (38, 62, 38, 48), head_rows, size=9, line_height=5.6)
     pdf.ln(1)
     note(pdf, ui["d_draft"], 8)
+    if d["date_mode"] != "exact":
+        note(pdf, ui["d_note_" + d["date_mode"]], 8)
     if d["fit"] != "good":
         pdf.ln(1)
         pdf.set_font("main", size=9)
@@ -110,7 +126,14 @@ def build_dpr_pdf(report: dict, d: dict, crop: dict, lang: str) -> bytes:
     _money_box(pdf, ui, d)
 
     section(pdf, ui["d_dates"])
-    table(pdf, (110, 76), [(ui["d_kd_" + k], d_.strftime("%d-%m-%Y")) for k, d_ in d["key_dates"]], size=9.5, line_height=5.6)
+    pre = "~" if d["date_mode"] == "approx" else ""
+    if d["date_mode"] == "none":
+        table(pdf, (110, 76), [(ui["d_kd_" + k], f"{ui['c_day']} {n}") for k, n in d["key_days"]],
+              header=(ui["c_item"], ui["c_day"]), size=9.5, line_height=5.6)
+    else:
+        table(pdf, (86, 30, 70), [(ui["d_kd_" + k], f"{ui['c_day']} {n}", pre + d_.strftime("%d-%m-%Y"))
+                                  for (k, d_), (_, n) in zip(d["key_dates"], d["key_days"])],
+              header=(ui["c_item"], ui["c_day"], ui["c_dates"]), size=9.5, line_height=5.6)
 
     section(pdf, ui["d_top_risks"])
     top = d["pests"][:3]
@@ -121,18 +144,30 @@ def build_dpr_pdf(report: dict, d: dict, crop: dict, lang: str) -> bytes:
     section(pdf, ui["d_calendar"])
     note(pdf, ui["d_cal_note"], 8)
     pdf.ln(1)
-    rows = [(_day(ui, r), _dates(ui, r), _work_text(ui, pn, lang, r), f"{r['labour_pd']:.1f}" if r["labour_pd"] else "-", rupees(r["cost"]))
-            for r in d["calendar"]]
-    rows.append(("", "", ui["b_total"], f"{d['labour_pd']:.0f}", rupees(d["labour_pd"] * d["wage"])))
-    last = len(rows) - 1
-    fills = {(last, j): FontFace(fill_color=LIGHT_GREEN) for j in range(5)}
-    table(pdf, (20, 28, 96, 20, 22), rows, header=(ui["c_day"], ui["c_dates"], ui["c_work"], ui["c_labour"], ui["c_cost"]),
-          fills=fills, size=8.5, line_height=4.8)
+    dated = d["date_mode"] != "none"
+    ap = d["date_mode"] == "approx"
+    if dated:
+        rows = [(_day(ui, r), _dates(ui, r, ap), _work_text(ui, pn, lang, r), f"{r['labour_pd']:.1f}" if r["labour_pd"] else "-", rupees(r["cost"]))
+                for r in d["calendar"]]
+        rows.append(("", "", ui["b_total"], f"{d['labour_pd']:.0f}", rupees(d["labour_pd"] * d["wage"])))
+        last = len(rows) - 1
+        fills = {(last, j): FontFace(fill_color=LIGHT_GREEN) for j in range(5)}
+        table(pdf, (20, 28, 96, 20, 22), rows, header=(ui["c_day"], ui["c_dates"], ui["c_work"], ui["c_labour"], ui["c_cost"]),
+              fills=fills, size=8.5, line_height=4.8)
+    else:
+        rows = [(_day(ui, r), _work_text(ui, pn, lang, r), f"{r['labour_pd']:.1f}" if r["labour_pd"] else "-", rupees(r["cost"]))
+                for r in d["calendar"]]
+        rows.append(("", ui["b_total"], f"{d['labour_pd']:.0f}", rupees(d["labour_pd"] * d["wage"])))
+        last = len(rows) - 1
+        fills = {(last, j): FontFace(fill_color=LIGHT_GREEN) for j in range(4)}
+        table(pdf, (24, 120, 20, 22), rows, header=(ui["c_day"], ui["c_work"], ui["c_labour"], ui["c_cost"]),
+              fills=fills, size=8.5, line_height=4.8)
 
     # ---- budget -----------------------------------------------------------------------------
     section(pdf, ui["d_budget"])
     acre = d["acre"] or 1
-    brows = [(ui["b_" + k], rupees(v / acre), rupees(v)) for k, v in d["budget"]]
+    brows = [((ui["b_" + k] + f" ({seed_text(d['seed_total_kg'])})") if k == "seed" else ui["b_" + k], rupees(v / acre), rupees(v))
+             for k, v in d["budget"]]
     brows.append((ui["b_total"], rupees(d["cost"] / acre), rupees(d["cost"])))
     last = len(brows) - 1
     table(pdf, (96, 45, 45), brows, header=(ui["c_item"], ui["c_per_acre"], ui["c_total"]), size=9.5, line_height=5.6,
@@ -154,8 +189,8 @@ def build_dpr_pdf(report: dict, d: dict, crop: dict, lang: str) -> bytes:
     pdf.set_font("main", size=9.5)
     pdf.multi_cell(0, 5.2, ui["d_breakeven"].format(p=f"{d['breakeven_price']:,.0f}", y=f"{d['breakeven_yield']:.1f}"),
                    new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    note(pdf, ui["d_assume"].format(w=g(d["wage"]), a=g(round(d["acre"], 2)), d=d["sow_date"].strftime("%d-%m-%Y"),
-                                    s=meta["spacing_cm"], sr=g(meta["seed_kg"])) + ((" " + ui["d_note"] + ": " + meta["note"]) if meta["note"] else ""), 8)
+    note(pdf, ui["d_assume"].format(w=g(d["wage"]), a=g(round(d["acre"], 2)), d=(_sow_text(ui, d) if d["date_mode"] != "none" else ui["d_day0_none"]),
+                                    s=meta["spacing_cm"], sr=seed_text(meta["seed_kg"])) + ((" " + ui["d_note"] + ": " + meta["note"]) if meta["note"] else ""), 8)
 
     # ---- pest watch ---------------------------------------------------------------------------------
     pdf.add_page()

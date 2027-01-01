@@ -113,7 +113,7 @@ def _crop_block(pdf, ui, pn, lang, report, idx, e, multi) -> None:
         section(pdf, f"{idx}. {head}", dark=True)
     else:
         section(pdf, head, dark=True)
-    fit, codes = dpr.season_fit(crop["crop"], e["season"])
+    fit, codes = dpr.season_fit(crop["crop"], e["season"], report.get("zone"))
     if fit != "good":
         pdf.set_font("main", size=9)
         pdf.set_text_color(160, 60, 20)

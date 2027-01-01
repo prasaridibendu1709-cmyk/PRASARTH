@@ -515,7 +515,7 @@ def assemble_report(f: dict) -> dict:
                          f["approach"], acid_zone=acid_zone, ph=ph, with_lime=False)
         entries.append({
             "crop": c["crop"], "season": c["season"], "area": c["area"], "unit": c["unit"],
-            "area_ha": c["area_ha"], "plan": plan,
+            "area_ha": c["area_ha"], "plan": plan, "sow": c.get("sow"),
             "advice_items": crop_advice_items(c["crop"], f["approach"], f["irrigation"], f["ratings"], plan),
         })
     lime_kg = lime_plan(ph, land_ha)

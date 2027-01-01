@@ -1,0 +1,391 @@
+/**
+ * PRASARTH register (version 6) - paste this whole file into Google Apps Script (see README).
+ * Tabs it keeps in your Google Sheet (it creates them for you):
+ *   Reports  - one row per saved soil test / plan
+ *   Crops    - one row per crop of each plan (used for the village plan page)
+ *   Farmers  - one row per farmer with a farmer ID such as JH-DUM-MAS-0001 (no phone numbers)
+ *   Coords   - village map points added by staff
+ *   Events   - what happened on the ground: sowing date, top-dressing done, harvested, record done
+ *   Groups   - one row per group plot (an SHG farming one plot together; no single lead farmer)
+ *   Cadres   - staff who log in with an e-mail code, and the Gram Panchayats / villages they look after
+ * Your older rows are kept. New columns are added to the right of the old ones automatically.
+ */
+const TOKEN = 'CHANGE-THIS-TO-A-LONG-RANDOM-PASSWORD';   // must match SHEET_TOKEN in Streamlit Secrets
+const TZ = 'Asia/Kolkata';
+
+const REPORT_HEADERS = ['report_id', 'saved_at', 'test_date', 'farmer', 'mobile', 'plot', 'village', 'block',
+  'state', 'district', 'zone', 'prepared_by', 'shg', 'scan_id', 'n_mid', 'oc_mid', 'clay_mid', 'k_mid', 'p_mid',
+  'cec_mid', 'n_rating', 'oc_rating', 'k_rating', 'p_rating', 'cec_rating', 'ph', 'land_acre', 'approach',
+  'crops_summary', 'total_cost',
+  // added in version 4
+  'farmer_id', 'district_code', 'block_code', 'gp_code', 'village_code', 'village_key', 'shg_key', 'no_test',
+  // added in version 5
+  'plot_type', 'n_members', 'member_ids', 'shg_status',
+  // added in version 6
+  'plot_no', 'group_id'];
+const CROP_HEADERS = ['report_id', 'crop', 'season', 'area_acre', 'approach', 'cost', 'urea_kg', 'dap_kg',
+  'mop_kg', 'fym_kg', 'oilcake_kg',
+  // added in version 4
+  'saved_at', 'year', 'farmer_id', 'state', 'district_code', 'block_code', 'gp_code', 'village_code', 'village_key',
+  'shg_key', 'shg', 'sow_date', 'yield_low_q', 'yield_likely_q', 'yield_high_q', 'income_low', 'income_likely',
+  'income_high', 'cost_dpr', 'seed_kg', 'lime_kg', 'inputs_json', 'status',
+  // added in version 5
+  'plan_key', 'plot_type', 'n_members', 'member_ids', 'key_das',
+  // added in version 6
+  'date_status', 'plot_no', 'group_id'];
+const FARMER_HEADERS = ['farmer_id', 'farmer', 'state', 'district_code', 'block_code', 'gp_code', 'village_code',
+  'village_key', 'village', 'shg', 'created_at',
+  // added in version 5
+  'shg_status', 'registered_by',
+  // added in version 6: the group plot this farmer is a member of (so the group head-count stays right)
+  'group_id'];
+const GROUP_HEADERS = ['group_id', 'shg', 'state', 'district_code', 'block_code', 'gp_code', 'village_code', 'village_key',
+  'village', 'n_members', 'created_at', 'registered_by'];
+const COORD_HEADERS = ['village_key', 'lat', 'lon', 'status', 'set_by', 'set_at'];
+const EVENT_HEADERS = ['plan_key', 'report_id', 'crop', 'season', 'farmer_id', 'event', 'detail', 'event_date', 'by', 'saved_at'];
+const CADRE_HEADERS = ['email', 'name', 'role', 'lang', 'send_email', 'area_json', 'active', 'updated_at'];
+
+// ---------------------------------------------------------------- helpers ----
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Open (or create) a tab and make sure every header exists; returns [sheet, actual header list]. */
+function sheet_(name, headers) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.appendRow(headers);
+    sh.setFrozenRows(1);
+    return [sh, headers.slice()];
+  }
+  const lastCol = Math.max(sh.getLastColumn(), 1);
+  const have = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(String).filter(h => h !== '');
+  let head = have.slice();
+  headers.forEach(h => { if (head.indexOf(h) < 0) head.push(h); });
+  if (head.length > have.length) sh.getRange(1, 1, 1, head.length).setValues([head]);
+  return [sh, head];
+}
+
+function plain_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
+  return v === undefined || v === null ? '' : v;
+}
+
+function rows_(sh, head) {
+  const values = sh.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < values.length; i++) {
+    const o = {};
+    for (let j = 0; j < head.length; j++) o[head[j]] = plain_(values[i][j]);
+    out.push(o);
+  }
+  return out;
+}
+
+function appendObj_(sh, head, obj) {
+  sh.appendRow(head.map(h => (obj[h] === undefined ? '' : obj[h])));
+}
+
+/** Next farmer ID for a prefix such as JH-DUM-MAS (caller must hold the lock). */
+function nextFarmerId_(prefix) {
+  const fs = sheet_('Farmers', FARMER_HEADERS);
+  const sh = fs[0], head = fs[1];
+  const col = head.indexOf('farmer_id') + 1;
+  const last = sh.getLastRow();
+  let max = 0;
+  if (last > 1) {
+    sh.getRange(2, col, last - 1, 1).getValues().forEach(r => {
+      const id = String(r[0]);
+      if (id.indexOf(prefix + '-') === 0) {
+        const n = parseInt(id.slice(prefix.length + 1), 10);
+        if (!isNaN(n) && n > max) max = n;
+      }
+    });
+  }
+  return prefix + '-' + ('0000' + (max + 1)).slice(-4);
+}
+
+/** Next group ID for a prefix, e.g. JH-DUM-MAS-G0001 (caller must hold the lock). */
+function nextGroupId_(prefix) {
+  const gs = sheet_('Groups', GROUP_HEADERS);
+  const sh = gs[0], col = gs[1].indexOf('group_id') + 1, last = sh.getLastRow();
+  let max = 0;
+  if (last > 1) {
+    sh.getRange(2, col, last - 1, 1).getValues().forEach(r => {
+      const id = String(r[0]);
+      if (id.indexOf(prefix + '-G') === 0) {
+        const n = parseInt(id.slice(prefix.length + 2), 10);
+        if (!isNaN(n) && n > max) max = n;
+      }
+    });
+  }
+  return prefix + '-G' + ('0000' + (max + 1)).slice(-4);
+}
+
+function norm_(t) { return String(t || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+/** Set some columns on every row of a tab where match(row) is true; returns how many rows changed. */
+function updateWhere_(name, headers, match, updates) {
+  const t = sheet_(name, headers), sh = t[0], head = t[1];
+  const values = sh.getDataRange().getValues();
+  let n = 0;
+  for (let i = 1; i < values.length; i++) {
+    const o = {};
+    head.forEach((h, j) => { o[h] = values[i][j]; });
+    if (!match(o)) continue;
+    Object.keys(updates).forEach(k => { const c = head.indexOf(k); if (c >= 0) sh.getRange(i + 1, c + 1).setValue(updates[k]); });
+    n++;
+  }
+  return n;
+}
+
+function hash_(text) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8);
+  return bytes.map(b => ('0' + (b < 0 ? b + 256 : b).toString(16)).slice(-2)).join('');
+}
+
+function cadreByEmail_(email) {
+  const cs = sheet_('Cadres', CADRE_HEADERS);
+  const e = String(email || '').trim().toLowerCase();
+  const found = rows_(cs[0], cs[1]).filter(o => String(o.email).trim().toLowerCase() === e);
+  return found.length ? found[found.length - 1] : null;
+}
+
+/** Register a farmer (caller holds the lock). Returns the new ID. */
+function registerFarmer_(prefix, f, now) {
+  const id = nextFarmerId_(prefix);
+  const fs = sheet_('Farmers', FARMER_HEADERS);
+  appendObj_(fs[0], fs[1], { farmer_id: id, farmer: f.farmer, state: f.state_code || f.state, district_code: f.district_code,
+    block_code: f.block_code, gp_code: f.gp_code, village_code: f.village_code, village_key: f.village_key, village: f.village,
+    shg: f.shg, created_at: now, shg_status: f.shg_status, registered_by: f.registered_by || '', group_id: f.group_id || '' });
+  return id;
+}
+
+// ------------------------------------------------------------------ writes ----
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    const body = JSON.parse(e.postData.contents);
+    if (body.token !== TOKEN) return json_({ ok: false, error: 'bad token' });
+    lock.waitLock(20000);
+    const now = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm');
+
+    if (body.action === 'event') {           // something happened on the ground
+      const ev = body.event, es = sheet_('Events', EVENT_HEADERS);
+      ev.saved_at = now;
+      appendObj_(es[0], es[1], ev);
+      return json_({ ok: true });
+    }
+    if (body.action === 'cadre_save') {      // add or update a cadre (upsert by e-mail)
+      const c = body.cadre, cs = sheet_('Cadres', CADRE_HEADERS);
+      const email = String(c.email || '').trim().toLowerCase();
+      if (!email) return json_({ ok: false, error: 'no email' });
+      c.email = email; c.updated_at = now;
+      const sh = cs[0], head = cs[1], col = head.indexOf('email') + 1, last = sh.getLastRow();
+      let rowNo = 0;
+      if (last > 1) sh.getRange(2, col, last - 1, 1).getValues().forEach((r, i) => { if (String(r[0]).trim().toLowerCase() === email) rowNo = i + 2; });
+      const values = head.map(h => (c[h] === undefined ? '' : c[h]));
+      if (rowNo) sh.getRange(rowNo, 1, 1, head.length).setValues([values]); else sh.appendRow(values);
+      return json_({ ok: true });
+    }
+    if (body.action === 'otp_send') {        // e-mail a 6-digit code to a registered cadre
+      const email = String(body.email || '').trim().toLowerCase();
+      const c = cadreByEmail_(email);
+      if (c && String(c.active).toLowerCase() !== 'no') {
+        const code = ('000000' + Math.floor(Math.random() * 1000000)).slice(-6);
+        const cache = CacheService.getScriptCache();
+        cache.put('otp:' + email, hash_(code + email + TOKEN), 600);
+        cache.remove('otpn:' + email);
+        MailApp.sendEmail({ to: email, name: 'PRASARTH', subject: 'Your PRASARTH sign-in code',
+          body: 'Your PRASARTH sign-in code is ' + code + '\n\nIt works for 10 minutes. If you did not ask for it, ignore this mail.' });
+      }
+      return json_({ ok: true });            // same answer whether or not the e-mail is registered
+    }
+    if (body.action === 'otp_verify') {
+      const email = String(body.email || '').trim().toLowerCase(), cache = CacheService.getScriptCache();
+      const tries = parseInt(cache.get('otpn:' + email) || '0', 10) + 1;
+      cache.put('otpn:' + email, String(tries), 600);
+      if (tries > 5) return json_({ ok: false, error: 'too many tries' });
+      const want = cache.get('otp:' + email), c = cadreByEmail_(email);
+      if (want && c && want === hash_(String(body.code || '').trim() + email + TOKEN)) {
+        cache.remove('otp:' + email);
+        return json_({ ok: true, cadre: { email: c.email, name: c.name, role: c.role, lang: c.lang, area_json: c.area_json } });
+      }
+      return json_({ ok: false, error: 'wrong code' });
+    }
+    if (body.action === 'mail') {            // used by the weekly digest; only registered cadres can receive mail
+      const c = cadreByEmail_(body.to);
+      if (!c || String(c.active).toLowerCase() === 'no') return json_({ ok: false, error: 'not a cadre' });
+      MailApp.sendEmail({ to: c.email, name: 'PRASARTH', subject: String(body.subject || 'PRASARTH'), body: String(body.body || '') });
+      return json_({ ok: true });
+    }
+    if (body.action === 'fixplace') {        // staff: give a plan (saved without a place) its village
+      const pl = body.place || {}, rid = String(body.report_id || '').trim(), fid = String(body.farmer_id || '').trim();
+      if (!rid || !pl.village_key) return json_({ ok: false, error: 'missing data' });
+      const crops = updateWhere_('Crops', CROP_HEADERS, o => String(o.report_id) === rid, {
+        state: pl.state, district_code: pl.district_code, block_code: pl.block_code, gp_code: pl.gp_code,
+        village_code: pl.village_code, village_key: pl.village_key });
+      updateWhere_('Reports', REPORT_HEADERS, o => String(o.report_id) === rid, {
+        state: pl.state, district: pl.district, block: pl.block, village: pl.village, district_code: pl.district_code,
+        block_code: pl.block_code, gp_code: pl.gp_code, village_code: pl.village_code, village_key: pl.village_key });
+      if (fid) updateWhere_('Farmers', FARMER_HEADERS, o => String(o.farmer_id) === fid && !String(o.village_key || '').trim(), {
+        state: pl.state_code, district_code: pl.district_code, block_code: pl.block_code, gp_code: pl.gp_code,
+        village_code: pl.village_code, village_key: pl.village_key, village: pl.village });
+      return json_({ ok: true, rows: crops });
+    }
+    if (body.action === 'coord') {
+      const c = body.coord;
+      const cs = sheet_('Coords', COORD_HEADERS);
+      appendObj_(cs[0], cs[1], { village_key: c.village_key, lat: c.lat, lon: c.lon, status: c.status || 'field-verified',
+        set_by: c.set_by || '', set_at: now });
+      return json_({ ok: true });
+    }
+
+    const r = body.report;
+    const isGroup = String(r.plot_type || '') === 'group';
+    let farmerId = String(r.farmer_id || '').trim(), groupId = String(r.group_id || '').trim();
+    if (isGroup) {
+      // 1. a group plot belongs to the group, not to one person: keep the group ID sent or issue the next one
+      farmerId = '';
+      if (!groupId && r.id_prefix) {
+        groupId = nextGroupId_(r.id_prefix);
+        const gs = sheet_('Groups', GROUP_HEADERS);
+        appendObj_(gs[0], gs[1], { group_id: groupId, shg: r.shg, state: r.state_code || r.state, district_code: r.district_code,
+          block_code: r.block_code, gp_code: r.gp_code, village_code: r.village_code, village_key: r.village_key,
+          village: r.village, n_members: r.n_members, created_at: now, registered_by: 'plan' });
+      } else if (groupId) {
+        updateWhere_('Groups', GROUP_HEADERS, o => String(o.group_id) === groupId && parseInt(o.n_members || '0', 10) < parseInt(r.n_members || '0', 10),
+          { n_members: r.n_members });
+      }
+    } else {
+      // 1. farmer ID: keep the one the app sends (an earlier farmer) or issue the next number
+      if (!farmerId && r.id_prefix) {
+        if (!r.allow_duplicate) {            // same name already registered in this village? ask before making a second ID
+          const fs0 = sheet_('Farmers', FARMER_HEADERS);
+          const same = rows_(fs0[0], fs0[1]).filter(o => String(o.village_key) === String(r.village_key) && r.village_key && norm_(o.farmer) === norm_(r.farmer));
+          if (same.length) return json_({ ok: false, error: 'duplicate', duplicates: same.map(o => o.farmer_id) });
+        }
+        farmerId = nextFarmerId_(r.id_prefix);
+        const fs = sheet_('Farmers', FARMER_HEADERS);
+        appendObj_(fs[0], fs[1], { farmer_id: farmerId, farmer: r.farmer, state: r.state_code || r.state,
+          district_code: r.district_code, block_code: r.block_code, gp_code: r.gp_code, village_code: r.village_code,
+          village_key: r.village_key, village: r.village, shg: r.shg, created_at: now, shg_status: r.shg_status || '',
+          registered_by: 'plan', group_id: r.member_of_group || '' });
+      }
+    }
+    r.farmer_id = farmerId;
+    r.group_id = groupId;
+    // 1b. older apps: other members of a group plot sent by name
+    const members = farmerId ? [farmerId].concat(r.member_ids || []) : [];
+    (r.new_members || []).forEach(nm => {
+      if (!String(nm).trim() || !r.id_prefix) return;
+      members.push(registerFarmer_(r.id_prefix, { farmer: String(nm).trim(), state_code: r.state_code, district_code: r.district_code,
+        block_code: r.block_code, gp_code: r.gp_code, village_code: r.village_code, village_key: r.village_key, village: r.village,
+        shg: r.shg, shg_status: r.shg ? 'member' : 'unknown', registered_by: 'group plot of ' + (farmerId || groupId) }, now));
+    });
+    r.member_ids = members.filter((x, i) => x && members.indexOf(x) === i).join(';');
+    r.n_members = Math.max(parseInt(r.n_members || '1', 10), r.member_ids ? r.member_ids.split(';').length : 1);
+    // 2. the plan
+    const rs = sheet_('Reports', REPORT_HEADERS);
+    appendObj_(rs[0], rs[1], r);
+    const cs = sheet_('Crops', CROP_HEADERS);
+    const owner = farmerId || groupId || r.report_id;
+    (r.crops || []).forEach(c => {
+      const row = {};
+      Object.keys(c).forEach(k => { row[k] = c[k]; });
+      row.report_id = r.report_id;
+      row.saved_at = now;
+      row.farmer_id = farmerId;
+      row.group_id = groupId;
+      row.plot_no = row.plot_no || r.plot_no || 1;
+      // a stable key: the same farmer / group, year, plot, crop and season always give the same key, so a re-made plan
+      // replaces the earlier one and the 'sowed' records of the field team still match
+      row.plan_key = [owner, row.year, row.plot_no, row.crop, row.season].join('|');
+      ['state', 'district_code', 'block_code', 'gp_code', 'village_code', 'village_key', 'shg_key', 'shg', 'plot_type', 'n_members', 'member_ids'].forEach(k => {
+        if (row[k] === undefined) row[k] = r[k] === undefined ? '' : r[k];
+      });
+      appendObj_(cs[0], cs[1], row);
+    });
+    return json_({ ok: true, report_id: r.report_id, farmer_id: farmerId, group_id: groupId, member_ids: r.member_ids ? r.member_ids.split(';') : [] });
+  } catch (err) {
+    return json_({ ok: false, error: String(err) });
+  } finally {
+    try { lock.releaseLock(); } catch (x) {}
+  }
+}
+
+// ------------------------------------------------------------------- reads ----
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.token !== TOKEN) return json_({ ok: false, error: 'bad token' });
+  try {
+    if (p.action === 'history') {            // earlier tests of one farmer, by farmer ID
+      const id = String(p.farmer_id || '').trim().toUpperCase();
+      if (!id) return json_({ ok: true, rows: [] });
+      const rs = sheet_('Reports', REPORT_HEADERS);
+      const rows = rows_(rs[0], rs[1]).filter(o => String(o.farmer_id).toUpperCase() === id);
+      return json_({ ok: true, rows: rows.slice(-20) });
+    }
+    if (p.action === 'find') {               // farmers of one village whose name contains the typed text
+      const q = String(p.q || '').trim().toLowerCase();
+      const fs = sheet_('Farmers', FARMER_HEADERS);
+      let rows = rows_(fs[0], fs[1]).filter(o => String(o.village_key) === String(p.village_key));
+      if (q) rows = rows.filter(o => String(o.farmer).toLowerCase().indexOf(q) >= 0);
+      rows = rows.slice(0, 30).map(o => ({ farmer_id: o.farmer_id, farmer: o.farmer, shg: o.shg }));
+      return json_({ ok: true, rows: rows });
+    }
+    if (p.action === 'shgs') {               // SHG names already used in a village
+      const fs = sheet_('Farmers', FARMER_HEADERS);
+      const seen = {};
+      rows_(fs[0], fs[1]).forEach(o => {
+        if (String(o.village_key) === String(p.village_key) && String(o.shg).trim()) seen[String(o.shg).trim()] = 1;
+      });
+      return json_({ ok: true, rows: Object.keys(seen).sort() });
+    }
+    if (p.action === 'crops') {              // all crop rows (no names, no phone numbers) for the village plan page
+      const cs = sheet_('Crops', CROP_HEADERS);
+      return json_({ ok: true, rows: rows_(cs[0], cs[1]) });
+    }
+    if (p.action === 'farmers') {            // the register of farmers (names are only for staff pages)
+      const fs = sheet_('Farmers', FARMER_HEADERS);
+      return json_({ ok: true, rows: rows_(fs[0], fs[1]) });
+    }
+    if (p.action === 'events') {
+      const es = sheet_('Events', EVENT_HEADERS);
+      return json_({ ok: true, rows: rows_(es[0], es[1]) });
+    }
+    if (p.action === 'plans') {              // plans already saved for one farmer ID or one group ID
+      const cs = sheet_('Crops', CROP_HEADERS);
+      const fid = String(p.farmer_id || '').trim().toUpperCase(), gid = String(p.group_id || '').trim().toUpperCase();
+      let rows = rows_(cs[0], cs[1]).filter(o => (fid && String(o.farmer_id).toUpperCase() === fid) || (gid && String(o.group_id).toUpperCase() === gid));
+      rows = rows.map(o => ({ report_id: o.report_id, plan_key: o.plan_key, crop: o.crop, season: o.season, year: o.year,
+        plot_no: o.plot_no, saved_at: o.saved_at, status: o.status, area_acre: o.area_acre }));
+      return json_({ ok: true, rows: rows });
+    }
+    if (p.action === 'groups') {             // group plots of a village, with how many members already have their own ID
+      const gs = sheet_('Groups', GROUP_HEADERS), fs = sheet_('Farmers', FARMER_HEADERS);
+      const linked = {};
+      rows_(fs[0], fs[1]).forEach(o => { const g = String(o.group_id || '').trim(); if (g) linked[g] = (linked[g] || 0) + 1; });
+      const rows = rows_(gs[0], gs[1]).filter(o => String(o.village_key) === String(p.village_key))
+        .map(o => ({ group_id: o.group_id, shg: o.shg, n_members: o.n_members, linked: linked[o.group_id] || 0 }));
+      return json_({ ok: true, rows: rows });
+    }
+    if (p.action === 'groupsall') {          // the whole Groups tab (village plan page)
+      const gs = sheet_('Groups', GROUP_HEADERS);
+      return json_({ ok: true, rows: rows_(gs[0], gs[1]) });
+    }
+    if (p.action === 'cadres') {             // used by the weekly digest and the admin page
+      const cs = sheet_('Cadres', CADRE_HEADERS);
+      return json_({ ok: true, rows: rows_(cs[0], cs[1]) });
+    }
+    if (p.action === 'coords') {
+      const cs = sheet_('Coords', COORD_HEADERS);
+      return json_({ ok: true, rows: rows_(cs[0], cs[1]) });
+    }
+    return json_({ ok: true, status: 'alive', version: 6 });
+  } catch (err) {
+    return json_({ ok: false, error: String(err) });
+  }
+}

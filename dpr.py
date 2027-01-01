@@ -10,6 +10,7 @@ import datetime as dt
 from functools import lru_cache
 from pathlib import Path
 
+import combos
 import engine
 import kbtext
 
@@ -65,14 +66,24 @@ def has_dpr(crop: str, season: str) -> bool:
     return any(k[0] == crop for k in load_kb()["crop"])
 
 
-def season_fit(crop: str, season: str) -> tuple[str, list[str]]:
-    """('good' | 'possible' | 'poor', caution codes). Codes are texts in kbtext.CAUTIONS."""
-    return load_kb()["fit"].get((crop, season), ("good", []))
+def season_fit(crop: str, season: str, zone: str | None = None) -> tuple[str, list[str]]:
+    """('good' | 'possible' | 'poor', caution codes). Codes are texts in kbtext.CAUTIONS.
+    A reviewed row in kb/zone_fit.csv for this zone replaces the general rating (cautions stay)."""
+    fit, cautions = load_kb()["fit"].get((crop, season), ("good", []))
+    if zone:
+        z = combos.zone_fit(zone, crop, season)
+        if z:
+            fit = z["fit"]
+    return fit, cautions
+
+
+def default_mmdd(crop: str, season: str) -> str:
+    native = (crop, season) in load_kb()["crop"]
+    return load_kb()["crop"][(crop, season)]["default_sow_mmdd"] if native else SEASON_SOW[season]
 
 
 def default_sow_date(crop: str, season: str, today: dt.date) -> dt.date:
-    native = (crop, season) in load_kb()["crop"]
-    mmdd = load_kb()["crop"][(crop, season)]["default_sow_mmdd"] if native else SEASON_SOW[season]
+    mmdd = default_mmdd(crop, season)
     mm, dd = (int(x) for x in mmdd.split("-"))
     d = dt.date(today.year, mm, dd)
     if d < today - dt.timedelta(days=20):
@@ -133,13 +144,30 @@ def _topdress_rows(entry: dict, crop: dict, fh: int) -> list[dict]:
     return rows
 
 
-def build(report: dict, entry: dict, crop: dict, sow_date: dt.date, wage: float = DEFAULT_WAGE,
-          prices: dict | None = None, wx: dict | None = None) -> dict:
-    """Everything the DPR needs, language-free (codes only; texts come from kbtext / dpr_report)."""
+def seed_text(kg: float) -> str:
+    """Seed or planting material in a form people can buy: grams below 1 kg."""
+    if kg <= 0:
+        return "-"
+    if kg < 1:
+        return f"{max(10, round(kg * 100) * 10)} g"
+    return f"{kg:.1f} kg" if kg < 100 else f"{round(kg / 5) * 5:.0f} kg"
+
+
+def build(report: dict, entry: dict, crop: dict, sow_date: dt.date | None, wage: float = DEFAULT_WAGE,
+          prices: dict | None = None, wx: dict | None = None, date_mode: str | None = None) -> dict:
+    """Everything the DPR needs, language-free (codes only; texts come from kbtext / dpr_report).
+
+    date_mode: 'exact' (a fixed date), 'approx' (middle of a half-month, dates shown with ~) or 'none'
+    (no date: only days after sowing are shown). With sow_date None the mode is always 'none'.
+    """
+    mode = (date_mode or ("exact" if sow_date else "none")) if sow_date else "none"
+    shown_date = sow_date
+    if sow_date is None:   # day numbers do not depend on the date; any reference date will do
+        sow_date = default_sow_date(entry["crop"]["crop"], entry["season"], report["today"])
     kb = load_kb()
     key = base_key(entry["crop"]["crop"], entry["season"])
     meta = dict(kb["crop"][key])
-    fit, cautions = season_fit(entry["crop"]["crop"], entry["season"])
+    fit, cautions = season_fit(entry["crop"]["crop"], entry["season"], report.get("zone"))
     if fit != "good":  # off-season: lower yield, more plant-protection and irrigation spend
         for k in ("yield_low", "yield_likely", "yield_high"):
             meta[k] *= YIELD_FACTOR[fit]
@@ -203,6 +231,7 @@ def build(report: dict, entry: dict, crop: dict, sow_date: dt.date, wage: float 
     if first_topdress:
         key_dates.append(("topdress1", first_topdress["date_from"]))
     key_dates += [("harvest_start", sow_date + dt.timedelta(days=fh)), ("harvest_end", sow_date + dt.timedelta(days=he))]
+    key_days = [(k, (d_ - sow_date).days) for k, d_ in key_dates]
 
     pests = []
     for r in pest_list(entry["crop"]["crop"], entry["season"]):
@@ -214,7 +243,9 @@ def build(report: dict, entry: dict, crop: dict, sow_date: dt.date, wage: float 
 
     return {
         "crop": entry["crop"]["crop"], "season": entry["season"], "meta": meta, "acre": acre, "area_ha": entry["area_ha"],
-        "sow_date": sow_date, "wage": wage, "calendar": rows, "labour_pd": labour_pd, "budget": budget, "cost": cost,
+        "sow_date": shown_date, "date_mode": mode, "key_days": key_days,
+        "seed_total_kg": meta["seed_kg"] * acre, "seed_cost": meta["seed_kg"] * meta["seed_price"] * acre,
+        "wage": wage, "calendar": rows, "labour_pd": labour_pd, "budget": budget, "cost": cost,
         "cost_per_acre": cost / acre if acre else 0, "scenarios": scenarios, "price": price,
         "breakeven_price": cost / yields["likely"] if yields["likely"] else 0,
         "breakeven_yield": cost / price["likely"] if price["likely"] else 0,

@@ -1,4 +1,32 @@
-# PRASARTH - version 4
+# PRASARTH - version 6
+
+## Version 6 - what is new
+
+- Sowing date is asked before the plan is made: exact date, "around this time" (half-month), or "not decided yet". The DPR and the field team's reminders follow that choice (exact = firm dates, around = dates with ~, not decided = days only and one reminder).
+- Seed quantity to buy is shown in the DPR header, the budget and the village buying list.
+- One plan per plot: a new plan for the same plot replaces the earlier one (default). Different season or plot number adds.
+- Group plots have no lead farmer. The group gets its own ID; members keep their own IDs, so head-counts stay right.
+- "Just trying - do not save" is the default; choose "Save in the register" to keep a plan.
+- Plans without a place are excluded from village totals and can be fixed by staff in Village Plan.
+- Sentence-case wording ("Gram panchayat and crop", "App").
+
+### Updating data later (no code change - upload CSV files only)
+
+| What | File in `kb/` | How |
+|---|---|---|
+| Village lat/long | `village_coords.csv` | `python tools/import_coords.py villages.csv` (names or codes), or send the file to the helper |
+| Crops that go together / better avoid | `combos_together.csv`, `combos_next.csv` | from the filled Excel template: `python tools/import_combos.py filled.xlsx` |
+| Zone-specific crop suitability | `zone_fit.csv` | same importer (sheet 3) |
+| Soil limits (pH) | `soil_limits.csv` | same importer (sheet 4) |
+
+Only rows with `status = reviewed` are shown. Empty files show nothing. Hindi/Bengali text columns (`note_hi`, `note_bn`, `action_hi`, `action_bn`) can be filled by hand; when empty the English text is shown.
+
+### Apps Script (register) - redeploy once for version 6
+Paste the new `apps_script/Code.gs`, keep your own `const TOKEN = '...'` line, then Deploy > Manage deployments > pencil > Version: New version > Deploy.
+
+---
+
+# Earlier notes (version 4)
 Soil test -> complete crop nutrition plan, in English / हिन्दी / বাংলা. A PRASARI initiative.
 (The app name is only a suggestion. Change it in `i18n.py`, the `app_name` line.)
 

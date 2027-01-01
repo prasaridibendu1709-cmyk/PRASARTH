@@ -142,17 +142,28 @@ def compute(rows: list[dict], events: list[dict], today: dt.date, area: list[dic
         except (TypeError, ValueError):
             kd = None
         planned = pdate(r.get("sow_date"))
-        if not key or not kd or not planned:
+        status = str(r.get("date_status") or "").lower()      # exact | approx | none | '' (saved by an older version)
+        if not key or not kd:
             continue  # saved before version 5: no timing stored
         st = ev[key]
-        base = st["sowed"] or planned
-        is_plan = st["sowed"] is None
-        end = base + dt.timedelta(days=int(kd.get("he", 0)))
+        if not planned and st["sowed"] is None and status != "none":
+            continue
         if st["record"]:
             continue
-        common = {"plan_key": key, "farmer_id": r.get("farmer_id", ""), "village": r.get("village", ""), "gp": r.get("gp", ""),
-                  "crop": r.get("crop", ""), "season": r.get("season", ""), "planned": is_plan, "district_code": r.get("district_code", ""),
+        common = {"plan_key": key, "farmer_id": r.get("farmer_id", "") or r.get("group_id", ""), "village": r.get("village", ""), "gp": r.get("gp", ""),
+                  "crop": r.get("crop", ""), "season": r.get("season", ""), "district_code": r.get("district_code", ""),
                   "district": r.get("district", ""), "row": r}
+        if not planned and st["sowed"] is None:
+            # 'not decided yet': no dated jobs, only a gentle reminder to ask for the sowing date
+            saved = pdate(str(r.get("saved_at") or "")[:10]) or today
+            if (today - saved).days <= STALE_SOW:
+                out.append({**common, "planned": False, "kind": "need_sow", "due": saved, "detail": ""})
+            continue
+        base = st["sowed"] or planned
+        is_plan = st["sowed"] is None
+        firm = status == "exact"                     # a date the farmer fixed counts as firm; approx and old plans keep the "~"
+        common["planned"] = is_plan and not firm
+        end = base + dt.timedelta(days=int(kd.get("he", 0)))
         def add(kind, due, detail=""):
             out.append({**common, "kind": kind, "due": due, "detail": detail})
         if is_plan:
